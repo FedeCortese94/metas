@@ -500,7 +500,12 @@ function periodDetail(periodType, periodKeyValue, referenceDate) {
   activeDate = referenceDate;
   const goals = activeGoals(periodType);
   if (!goals.length) return '<p class="empty">Todavía no hay objetivos ' + PERIOD_TYPE_NAMES[periodType] + '.</p>';
-  return goals.map(g => goalRow(g, progressFor(g, referenceDate), referenceDate)).join('');
+  const list = goals.map(g => ({ goal: g, progress: progressFor(g, referenceDate) }));
+  const pending = list.filter(p => !p.progress.done);
+  const done = list.filter(p => p.progress.done);
+  return '<h3>Objetivos</h3>' +
+    (pending.length ? pending.map(p => goalRow(p.goal, p.progress, referenceDate)).join('') : '<p class="empty">Ya completaste todo. 🎉</p>') +
+    (done.length ? '<h3 style="margin-top:14px">Completados</h3>' + done.map(p => goalRow(p.goal, p.progress, referenceDate)).join('') : '');
 }
 
 // ---------- estadísticas ----------
