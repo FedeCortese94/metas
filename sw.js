@@ -1,5 +1,6 @@
-const shell='metas-shell-v1';
-const assets=['/','/app.js','/style.css','/storage.mjs','/goals.mjs','/backup.mjs','/icon-192.png','/icon-512.png','/manifest.webmanifest'];
+const shell='metas-shell-v2';
+const base=new URL('.',location).pathname;
+const assets=[base,base+'app.js',base+'style.css',base+'storage.mjs',base+'goals.mjs',base+'backup.mjs',base+'icon-192.png',base+'icon-512.png',base+'manifest.webmanifest'];
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(shell).then(cache=>cache.addAll(assets)).then(()=>self.skipWaiting()));
 });
@@ -11,6 +12,6 @@ self.addEventListener('fetch',event=>{
   if(event.request.method!=='GET'||url.origin!==location.origin)return;
   if(event.request.mode==='navigate'||assets.includes(url.pathname)){
     event.respondWith(caches.open(shell).then(async cache=>
-      (await cache.match(event.request.mode==='navigate'?'/':url.pathname))||fetch(event.request)));
+      (await cache.match(event.request.mode==='navigate'?base:url.pathname))||fetch(event.request)));
   }
 });
