@@ -130,7 +130,17 @@ function renderHome() {
   const pending = progressList.filter(p => !p.progress.done);
   const done = progressList.filter(p => p.progress.done);
 
-  root.innerHTML = '<div class="intro"><p class="eyebrow">' + fmt(Date.now(), { weekday: 'long', day: 'numeric', month: 'long' }) + '</p><h1>Hoy</h1></div>' +
+  const weeklyPending = weekly.filter(g => !progressFor(g, today).done);
+  const daysInMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+  const monthlyPending = monthly.filter(g => !progressFor(g, today).done);
+  const reviewBanner =
+    (today.getDay() === 6 && weeklyPending.length ? '<section class="card review"><h2>📅 Es sábado: revisá tus objetivos semanales</h2>' +
+      weeklyPending.map(g => goalRow(g, progressFor(g, today), today)).join('') + '</section>' : '') +
+    (daysInMonth - today.getDate() < 3 && monthlyPending.length ? '<section class="card review"><h2>🗓️ Fin de mes: revisá tus objetivos mensuales</h2>' +
+      monthlyPending.map(g => goalRow(g, progressFor(g, today), today)).join('') + '</section>' : '');
+
+  root.innerHTML = reviewBanner +
+    '<div class="intro"><p class="eyebrow">' + fmt(Date.now(), { weekday: 'long', day: 'numeric', month: 'long' }) + '</p><h1>Hoy</h1></div>' +
     '<section class="card hero"><p class="eyebrow">Cumplimiento de hoy</p><div class="big">' + ratio + '%</div>' +
     '<div class="bar"><span style="width:' + ratio + '%"></span></div>' +
     '<div class="chips"><span class="chip streak">🔥 racha ' + streak + (streak === 1 ? ' día' : ' días') + '</span><span class="chip">' + doneCount + '/' + daily.length + ' objetivos</span></div></section>' +
@@ -455,6 +465,7 @@ function checkReminders() {
         if (doneIds.has(s.id)) continue;
         if ((s.reminders || []).includes(hhmm)) fire(goal.id + '|' + s.id, goal.icon + ' ' + goal.name, s.label);
       }
+      if (!progress.done && (goal.reminders || []).includes(hhmm)) fire(goal.id, goal.icon + ' ' + goal.name, goal.description || 'Todavía no lo completaste hoy.');
     } else if (!progress.done && (goal.reminders || []).includes(hhmm)) {
       fire(goal.id, goal.icon + ' ' + goal.name, goal.description || 'Todavía no lo registraste hoy.');
     }
