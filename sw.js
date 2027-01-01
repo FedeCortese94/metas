@@ -1,6 +1,6 @@
-const shell='metas-shell-v7';
+const shell='metas-shell-v8';
 const base=new URL('.',location).pathname;
-const assets=[base,base+'app.js',base+'style.css',base+'storage.mjs',base+'goals.mjs',base+'backup.mjs',base+'icon-192.png',base+'icon-512.png',base+'manifest.webmanifest'];
+const assets=[base,base+'app.js',base+'style.css',base+'storage.mjs',base+'goals.mjs',base+'backup.mjs',base+'ai.mjs',base+'icon-192.png',base+'icon-512.png',base+'manifest.webmanifest'];
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(shell).then(cache=>cache.addAll(assets)).then(()=>self.skipWaiting()));
 });

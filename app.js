@@ -1,5 +1,6 @@
 import * as storage from './storage.mjs';
 import * as backup from './backup.mjs';
+import { fetchAiNote } from './ai.mjs';
 import {
   dayKey, weekKey, monthKey, yearKey, periodKey, periodStart, addDays,
   computeProgress, computeStreak, carryOverStatus, defaultGoals,
@@ -336,20 +337,36 @@ function wireAiReminder(goal) {
     await run(() => change({ type: 'updateGoal', id: goal.id, patch: { reminders } }, reminders.length ? 'Recordatorio guardado' : 'Recordatorio quitado'));
   };
 }
+const renderNoteText = text => esc(text).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
+let aiNoteToken = 0;
+async function loadAiNote(goal) {
+  const token = ++aiNoteToken;
+  const periodKeyValue = periodKey(goal.frequency.type, activeDate);
+  try {
+    const text = await fetchAiNote(goal.aiAssist, periodKeyValue);
+    if (token !== aiNoteToken) return;
+    const box = content.querySelector('#ai-note');
+    if (box) box.innerHTML = '<p class="eyebrow">Nota de IA</p><p>' + renderNoteText(text) + '</p>';
+  } catch {
+    if (token !== aiNoteToken) return;
+    const box = content.querySelector('#ai-note');
+    const fallback = dailySuggestion(goal.aiAssist, goal.frequency.type, activeDate);
+    if (box) box.innerHTML = '<p class="eyebrow">Sugerencia (sin conexión con la IA)</p><p>' + esc(fallback) + '</p>';
+  }
+}
 function openText(goalId) {
   const goal = state.goals.find(g => g.id === goalId);
   if (!goal) return;
   const entry = entriesOf(goal, activeDate)[0];
   const prior = [...new Set(state.entries.filter(e => e.goalId === goalId && !e.deleted && e.text).map(e => e.text))].slice(0, 8);
-  const suggestion = goal.aiAssist ? dailySuggestion(goal.aiAssist, goal.frequency.type, activeDate) : '';
   open(goal.icon + ' ' + goal.name,
-    (suggestion ? '<div class="suggestion"><p class="eyebrow">Sugerencia</p><p>' + esc(suggestion) + '</p></div>' : '') +
+    (goal.aiAssist ? '<div class="suggestion" id="ai-note"><p class="eyebrow">Nota de IA</p><p>Generando…</p></div>' : '') +
     field(goal.name, 'text', 'text', entry?.text || '', 'required maxlength="120" list="prior-list"') +
     '<datalist id="prior-list">' + prior.map(t => '<option value="' + esc(t) + '">').join('') + '</datalist>' + note(entry?.note),
     data => change({ type: 'setText', goalId, text: data.get('text'), note: data.get('note'), time: activeDate.getTime() }, 'Registrado'),
     undefined,
     goal.aiAssist ? aiReminderExtra(goal) : '');
-  if (goal.aiAssist) wireAiReminder(goal);
+  if (goal.aiAssist) { loadAiNote(goal); wireAiReminder(goal); }
 }
 function openAmount(goalId) {
   const goal = state.goals.find(g => g.id === goalId);
@@ -359,18 +376,17 @@ function openAmount(goalId) {
   const quantityUnit = !goal.unit || ['ml', 'min', 'pasos'].includes(goal.unit) ? null : goal.unit;
   if (!pickedSubtype || !(goal.subtypes || []).some(s => s.id === pickedSubtype)) pickedSubtype = goal.subtypes?.[0]?.id || null;
   const quick = goal.unit === 'ml' ? [100, 250, 500, 1000] : goal.unit === 'min' ? [1, 5, 10, 15] : goal.unit === 'pasos' ? [500, 1000, 2000] : quantityUnit ? [1] : [];
-  const suggestion = goal.aiAssist ? dailySuggestion(goal.aiAssist, goal.frequency.type, activeDate) : '';
   open(goal.icon + ' ' + goal.name,
     field('Cantidad a sumar', 'amount', 'number', '', 'min="0" step="1" required inputmode="numeric"') + note(''),
     data => change({ type: 'addAmount', goalId, amount: data.get('amount'), subtype: pickedSubtype, note: data.get('note'), time: activeDate.getTime() }, 'Sumado'),
     undefined,
-    (suggestion ? '<div class="suggestion"><p class="eyebrow">Sugerencia</p><p>' + esc(suggestion) + '</p></div>' : '') +
+    (goal.aiAssist ? '<div class="suggestion" id="ai-note"><p class="eyebrow">Nota de IA</p><p>Generando…</p></div>' : '') +
     '<p>' + (progress.carry?.pending ? '⏳ Incluye lo pendiente de ' + PERIOD_PAST_LABEL[goal.frequency.type] + ' (meta duplicada). ' : '') +
     'Llevás <strong>' + progress.current + (goal.unit ? ' ' + goal.unit : '') + '</strong>' + (progress.target ? ' de ' + progress.target + (goal.unit ? ' ' + goal.unit : '') : '') + '.</p>' +
     (goal.subtypes ? '<div class="switch" id="subtype-switch">' + goal.subtypes.map(s => '<button type="button" data-action="pick-subtype" data-value="' + s.id + '" aria-pressed="' + (s.id === pickedSubtype) + '">' + esc(s.label) + '</button>').join('') + '</div>' : '') +
     (quick.length ? '<div class="grid-quick">' + quick.map(v => button('+' + v, 'quick-amount', 'ghost', goal.id + '|' + v)).join('') + '</div>' : '') +
     (goal.aiAssist ? aiReminderExtra(goal) : ''));
-  if (goal.aiAssist) wireAiReminder(goal);
+  if (goal.aiAssist) { loadAiNote(goal); wireAiReminder(goal); }
 }
 
 // ---------- inglés: evalúa el nivel con tests cortos antes de la práctica libre ----------
