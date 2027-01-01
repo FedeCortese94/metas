@@ -1,0 +1,121 @@
+import { periodKey, defaultGoals, uid } from './goals.mjs';
+
+const DB_NAME = 'metas';
+const STORE = 'local';
+const KEY = 'state';
+
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+let dbPromise;
+const db = () => dbPromise ??= openDb();
+
+export async function load() {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const req = d.transaction(STORE).objectStore(STORE).get(KEY);
+    req.onsuccess = () => resolve(req.result || emptyState());
+    req.onerror = () => reject(req.error);
+  });
+}
+export async function save(state) {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const tx = d.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).put(state, KEY);
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export function emptyState() {
+  return { profile: null, goals: [], entries: [], settings: { theme: 'system', autoBackup: false, backupKey: null, lastBackupAt: null } };
+}
+
+const clean = (value, max = 200) => typeof value === 'string' ? value.trim().slice(0, max) : '';
+const num = value => Number.isFinite(Number(value)) ? Number(value) : 0;
+
+function findOpenEntry(state, goalId, period) {
+  return state.entries.find(e => e.goalId === goalId && e.period === period && !e.deleted);
+}
+
+export function commit(state, action) {
+  const time = action.time ?? Date.now();
+  const goals = state.goals, entries = state.entries;
+
+  switch (action.type) {
+    case 'seed': {
+      if (goals.length) return state;
+      return { ...state, profile: state.profile || { createdAt: time }, goals: defaultGoals(time) };
+    }
+    case 'toggleSimple': {
+      const goal = goals.find(g => g.id === action.goalId);
+      if (!goal) return state;
+      const period = periodKey(goal.frequency.type, new Date(time));
+      const existing = findOpenEntry(state, goal.id, period);
+      if (existing) return { ...state, entries: entries.map(e => e.id === existing.id ? { ...e, deleted: true } : e) };
+      return { ...state, entries: [...entries, { id: uid(), goalId: goal.id, period, time, kind: 'simple' }] };
+    }
+
+    case 'addAmount': {
+      const goal = goals.find(g => g.id === action.goalId);
+      if (!goal) return state;
+      const period = periodKey(goal.frequency.type, new Date(time));
+      const amount = Math.max(0, num(action.amount));
+      if (!amount) return state;
+      const entry = { id: uid(), goalId: goal.id, period, time, kind: 'amount', amount, subtype: clean(action.subtype, 30), note: clean(action.note, 200) };
+      return { ...state, entries: [...entries, entry] };
+    }
+
+    case 'setText': {
+      const goal = goals.find(g => g.id === action.goalId);
+      if (!goal) return state;
+      const text = clean(action.text, 120);
+      const period = periodKey(goal.frequency.type, new Date(time));
+      const existing = findOpenEntry(state, goal.id, period);
+      if (!text) {
+        if (existing) return { ...state, entries: entries.map(e => e.id === existing.id ? { ...e, deleted: true } : e) };
+        return state;
+      }
+      if (existing) return { ...state, entries: entries.map(e => e.id === existing.id ? { ...e, text, note: clean(action.note, 200), time } : e) };
+      return { ...state, entries: [...entries, { id: uid(), goalId: goal.id, period, time, kind: 'text', text, note: clean(action.note, 200) }] };
+    }
+
+    case 'toggleSubcheck': {
+      const goal = goals.find(g => g.id === action.goalId);
+      if (!goal) return state;
+      const period = periodKey(goal.frequency.type, new Date(time));
+      const existing = findOpenEntry(state, goal.id, period);
+      const already = existing?.subchecks?.includes(action.subcheckId);
+      const nextSub = already
+        ? (existing.subchecks || []).filter(id => id !== action.subcheckId)
+        : [...(existing?.subchecks || []), action.subcheckId];
+      if (existing) return { ...state, entries: entries.map(e => e.id === existing.id ? { ...e, subchecks: nextSub, time } : e) };
+      return { ...state, entries: [...entries, { id: uid(), goalId: goal.id, period, time, kind: 'composite', subchecks: nextSub }] };
+    }
+
+    case 'updateEntry':
+      return { ...state, entries: entries.map(e => e.id === action.id ? { ...e, ...action.patch, editedAt: time } : e) };
+    case 'deleteEntry':
+      return { ...state, entries: entries.map(e => e.id === action.id ? { ...e, deleted: true } : e) };
+
+    case 'addGoal': {
+      const order = goals.length ? Math.max(...goals.map(g => g.order ?? 0)) + 1 : 0;
+      return { ...state, goals: [...goals, { ...action.goal, id: uid(), order, active: true, createdAt: time }] };
+    }
+    case 'updateGoal':
+      return { ...state, goals: goals.map(g => g.id === action.id ? { ...g, ...action.patch } : g) };
+
+    case 'setSetting':
+      return { ...state, settings: { ...state.settings, [action.key]: action.value } };
+
+    default:
+      return state;
+  }
+}

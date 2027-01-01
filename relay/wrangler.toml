@@ -1,0 +1,7 @@
+name = "metas-backup"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[kv_namespaces]]
+binding = "BACKUPS"
+id = "REEMPLAZAR_DESPUES_DE_CREAR_EL_KV_NAMESPACE"

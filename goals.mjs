@@ -1,0 +1,147 @@
+// Lógica pura del motor de objetivos: sin DOM, sin IndexedDB. Fechas siempre en hora local.
+
+export function dayKey(date = new Date()) {
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+}
+export function weekKey(date = new Date()) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - day);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const week = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+  return d.getUTCFullYear() + '-W' + String(week).padStart(2, '0');
+}
+export function monthKey(date = new Date()) {
+  return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0');
+}
+export function yearKey(date = new Date()) {
+  return String(date.getFullYear());
+}
+export function periodKey(frequencyType, date = new Date()) {
+  if (frequencyType === 'weekly') return weekKey(date);
+  if (frequencyType === 'monthly') return monthKey(date);
+  if (frequencyType === 'yearly') return yearKey(date);
+  return dayKey(date);
+}
+export function addDays(date, n) {
+  const d = new Date(date);
+  d.setDate(d.getDate() + n);
+  return d;
+}
+export function periodStart(frequencyType, date = new Date()) {
+  if (frequencyType === 'daily') return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  if (frequencyType === 'weekly') {
+    const day = date.getDay() || 7;
+    return addDays(new Date(date.getFullYear(), date.getMonth(), date.getDate()), 1 - day);
+  }
+  if (frequencyType === 'monthly') return new Date(date.getFullYear(), date.getMonth(), 1);
+  return new Date(date.getFullYear(), 0, 1);
+}
+
+export const CATEGORY_COLORS = {
+  familia: '#d67a3e', pareja: '#b5558f', salud: '#2f8f6b', crecimiento: '#4a7fc4',
+  educacion: '#8a6fd1', relaciones: '#c98f3e', otra: '#6b7a6b',
+};
+export const CATEGORY_LABELS = {
+  familia: 'Familia', pareja: 'Pareja', salud: 'Salud', crecimiento: 'Crecimiento personal',
+  educacion: 'Educación', relaciones: 'Relaciones personales', otra: 'Otra',
+};
+
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+export { uid };
+
+// --- Objetivo progresivo: interpola linealmente desde el inicio hasta alcanzar la meta final ---
+export function resolveTarget(goal, date = new Date()) {
+  if (goal.kind !== 'progressive-amount' || !goal.progressive) return goal.target ?? 0;
+  const { from, to, weeks } = goal.progressive;
+  const start = new Date(goal.createdAt);
+  const elapsedWeeks = Math.floor((date - start) / (7 * 86400000));
+  if (elapsedWeeks <= 0) return from;
+  if (elapsedWeeks >= weeks) return to;
+  return Math.round(from + (to - from) * (elapsedWeeks / weeks));
+}
+
+// --- Progreso de un objetivo en un período dado, a partir de sus entradas no borradas ---
+export function computeProgress(goal, entries, date = new Date()) {
+  const kind = goal.kind;
+  if (kind === 'composite') {
+    const done = new Set();
+    for (const e of entries) for (const id of e.subchecks || []) done.add(id);
+    const total = (goal.subchecks || []).length || 1;
+    const current = done.size;
+    const rule = goal.completionRule || { mode: 'all' };
+    const isDone = rule.mode === 'min' ? current >= (rule.min ?? total) : rule.mode === 'any' ? current >= 1 : current >= total;
+    return { current, target: total, done: isDone, partial: current > 0 && !isDone, doneIds: done };
+  }
+  if (kind === 'amount' || kind === 'progressive-amount' || kind === 'duration') {
+    const current = entries.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    const target = resolveTarget(goal, date);
+    const isDone = target > 0 ? current >= target : false;
+    return { current, target, done: isDone, partial: current > 0 && !isDone };
+  }
+  if (kind === 'text') {
+    const current = entries.some(e => (e.text || '').trim()) ? 1 : 0;
+    return { current, target: 1, done: current >= 1, partial: false };
+  }
+  // 'simple'
+  const current = entries.length > 0 ? 1 : 0;
+  return { current, target: 1, done: current >= 1, partial: false };
+}
+
+export function goalEntriesFor(goal, allEntries, periodKeyValue) {
+  return allEntries.filter(e => e.goalId === goal.id && !e.deleted && e.period === periodKeyValue);
+}
+
+// --- Racha: días/semanas/meses consecutivos cumplidos hasta hoy, sin romperla por el período actual todavía en curso ---
+export function computeStreak(goal, allEntries, today = new Date()) {
+  let streak = 0;
+  let cursor = today;
+  for (let i = 0; i < 3650; i++) {
+    const key = periodKey(goal.frequency.type, cursor);
+    const entries = allEntries.filter(e => e.goalId === goal.id && !e.deleted && e.period === key);
+    const progress = computeProgress(goal, entries, cursor);
+    if (progress.done) {
+      streak++;
+    } else if (i === 0) {
+      // el período actual puede seguir en curso: no corta la racha, pero tampoco suma
+    } else {
+      break;
+    }
+    cursor = goal.frequency.type === 'daily' ? addDays(cursor, -1)
+      : goal.frequency.type === 'weekly' ? addDays(cursor, -7)
+      : goal.frequency.type === 'monthly' ? new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1)
+      : new Date(cursor.getFullYear() - 1, 0, 1);
+  }
+  return streak;
+}
+
+export function defaultGoals(now = Date.now()) {
+  const base = { active: true, createdAt: now };
+  let order = 0;
+  const next = () => order++;
+  return [
+    { ...base, id: uid(), order: next(), name: 'Beso y abrazo a Julia', description: 'Un beso y un abrazo a Julia.',
+      icon: '👶', category: 'familia', nonNegotiable: true, kind: 'simple', frequency: { type: 'daily' } },
+    { ...base, id: uid(), order: next(), name: 'Tummy time con Julia', description: 'Tiempo boca abajo, despierta y supervisada. Se puede sumar en varias sesiones.',
+      icon: '🧸', category: 'familia', nonNegotiable: true, kind: 'duration', unit: 'min', target: 5, frequency: { type: 'daily' } },
+    { ...base, id: uid(), order: next(), name: 'Un buen beso a Paulina', description: 'Darle un buen beso a Paulina.',
+      icon: '💛', category: 'pareja', nonNegotiable: true, kind: 'simple', frequency: { type: 'daily' } },
+    { ...base, id: uid(), order: next(), name: 'Pasos', description: 'Carga manual. El objetivo sube de a poco cada semana.',
+      icon: '🚶', category: 'salud', nonNegotiable: false, kind: 'progressive-amount', unit: 'pasos',
+      progressive: { from: 3000, to: 8000, weeks: 6 }, frequency: { type: 'daily' } },
+    { ...base, id: uid(), order: next(), name: 'Hidratación', description: 'Agua, mate, té o café: todo suma.',
+      icon: '💧', category: 'salud', nonNegotiable: false, kind: 'amount', unit: 'ml', target: 2000,
+      subtypes: [{ id: 'agua', label: 'Agua' }, { id: 'mate', label: 'Mate' }, { id: 'te', label: 'Té' }, { id: 'cafe', label: 'Café' }, { id: 'otra', label: 'Otra' }],
+      frequency: { type: 'daily' } },
+    { ...base, id: uid(), order: next(), name: 'Registro de salud nocturno', description: 'Sueño, energía, ánimo, estrés y molestias de la jornada.',
+      icon: '🌙', category: 'salud', nonNegotiable: false, kind: 'composite',
+      subchecks: [{ id: 'sueno', label: 'Horas de sueño' }, { id: 'animo', label: 'Ánimo' }, { id: 'estres', label: 'Estrés' }, { id: 'molestias', label: 'Molestias físicas' }],
+      completionRule: { mode: 'all' }, frequency: { type: 'daily' } },
+    { ...base, id: uid(), order: next(), name: 'Escribirle a un amigo', description: 'Elegí a quién y contanos el nombre.',
+      icon: '✉️', category: 'relaciones', nonNegotiable: false, kind: 'text', frequency: { type: 'daily' } },
+    { ...base, id: uid(), order: next(), name: 'Hacer algo por Paulina sin que lo pida', description: 'Un gesto voluntario que le facilite la semana.',
+      icon: '✨', category: 'pareja', nonNegotiable: false, kind: 'text', frequency: { type: 'weekly' } },
+  ];
+}
