@@ -184,6 +184,8 @@ function renderHome() {
   const heroLabel = homePeriod === 'daily' ? 'Cumplimiento de hoy' : homePeriod === 'weekly' ? 'Cumplimiento de la semana'
     : homePeriod === 'monthly' ? 'Cumplimiento del mes' : 'Cumplimiento del año';
 
+  const tasks = (state.tasks || []).filter(t => t.period === homePeriod).sort((a, b) => (a.done === b.done ? a.createdAt - b.createdAt : a.done ? 1 : -1));
+
   root.innerHTML = reviewBanner +
     '<div class="intro">' + tabsHtml + navHtml + '</div>' +
     '<section class="card hero"><p class="eyebrow">' + heroLabel + '</p><div class="big">' + ratio + '%</div>' +
@@ -192,7 +194,10 @@ function renderHome() {
     '<section class="card"><h2>Objetivos</h2>' +
     (pending.length ? pending.map(p => goalRow(p.goal, p.progress, homeDate)).join('') : '<p class="empty">Ya completaste todo. 🎉</p>') +
     (done.length ? '<div class="spread" style="margin-top:14px"><h3>Completados</h3></div>' + done.map(p => goalRow(p.goal, p.progress, homeDate)).join('') : '') +
-    '</section>';
+    '</section>' +
+    '<section class="card"><h2>Tareas</h2>' +
+    (tasks.length ? tasks.map(taskRow).join('') : '<p class="empty">No tenés tareas para este período.</p>') +
+    '<div class="actions">' + button('+ Tarea', 'new-task', 'ghost', homePeriod) + '</div></section>';
 }
 
 const PERIOD_PAST_LABEL = { daily: 'ayer', weekly: 'la semana pasada', monthly: 'el mes pasado', yearly: 'el año pasado' };
@@ -606,7 +611,7 @@ function applyTheme() {
   document.documentElement.dataset.theme = state.settings.theme === 'system' ? '' : state.settings.theme;
   document.documentElement.dataset.workspace = workspace === 'trabajo' ? 'trabajo' : '';
   const themeMeta = document.querySelector('meta[name=theme-color]');
-  if (themeMeta) themeMeta.setAttribute('content', workspace === 'trabajo' ? '#0f7d6c' : '#0f3258');
+  if (themeMeta) themeMeta.setAttribute('content', workspace === 'trabajo' ? '#8a6fd6' : '#0f3258');
 }
 
 // ---------- recordatorios locales (solo funcionan con la app abierta o recién usada) ----------

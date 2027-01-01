@@ -1,4 +1,4 @@
-const shell='metas-shell-v17';
+const shell='metas-shell-v18';
 const base=new URL('.',location).pathname;
 const assets=[base,base+'app.js',base+'style.css',base+'storage.mjs',base+'goals.mjs',base+'backup.mjs',base+'icon-192.png',base+'icon-512.png',base+'manifest.webmanifest'];
 self.addEventListener('install',event=>{
