@@ -3,7 +3,7 @@ import * as backup from './backup.mjs';
 import {
   dayKey, weekKey, monthKey, yearKey, periodKey, periodStart, addDays,
   computeProgress, computeStreak, carryOverStatus, defaultGoals,
-  CATEGORY_COLORS, CATEGORY_LABELS, uid,
+  CATEGORY_COLORS, CATEGORY_LABELS, MOOD_OPTIONS, dailySuggestion, englishQuizFor, uid,
 } from './goals.mjs';
 
 const root = document.querySelector('#root');
@@ -21,7 +21,12 @@ let cal = new Date(selected + 'T12:00');
 let toastTimer;
 let pickedSubtype = null;
 let pendingImport = null;
-const expandedComposite = new Set();
+let homeDate = new Date();
+let homePeriod = 'daily';
+let calPeriod = 'daily';
+let activeDate = new Date();
+let quizState = null;
+const PERIOD_TYPE_LABELS = [['daily', 'Diario'], ['weekly', 'Semanal'], ['monthly', 'Mensual'], ['yearly', 'Anual']];
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fmt = (value, options) => new Intl.DateTimeFormat('es-ES', options).format(new Date(value));
@@ -117,19 +122,42 @@ function render() {
 }
 
 // ---------- dashboard ----------
+function stepHomeDate(dir) {
+  if (homePeriod === 'daily') homeDate = addDays(homeDate, dir);
+  else if (homePeriod === 'weekly') homeDate = addDays(homeDate, dir * 7);
+  else if (homePeriod === 'monthly') homeDate = new Date(homeDate.getFullYear(), homeDate.getMonth() + dir, 1);
+  else homeDate = new Date(homeDate.getFullYear() + dir, 0, 1);
+}
+function atPresentPeriod() {
+  const now = new Date();
+  if (homePeriod === 'daily') return dayKey(homeDate) === dayKey(now);
+  if (homePeriod === 'weekly') return weekKey(homeDate) === weekKey(now);
+  if (homePeriod === 'monthly') return monthKey(homeDate) === monthKey(now);
+  return yearKey(homeDate) === yearKey(now);
+}
+function homeDateLabel() {
+  if (homePeriod === 'daily') return fmt(homeDate, { weekday: 'long', day: 'numeric', month: 'long' });
+  if (homePeriod === 'weekly') {
+    const start = periodStart('weekly', homeDate);
+    const end = addDays(start, 6);
+    return 'Semana del ' + fmt(start, { day: 'numeric', month: 'short' }) + ' al ' + fmt(end, { day: 'numeric', month: 'short' });
+  }
+  if (homePeriod === 'monthly') return fmt(homeDate, { month: 'long', year: 'numeric' });
+  return String(homeDate.getFullYear());
+}
 function renderHome() {
-  const today = new Date();
-  const daily = activeGoals('daily');
-  const weekly = activeGoals('weekly');
-  const monthly = activeGoals('monthly');
-  const yearly = activeGoals('yearly');
-  const progressList = daily.map(g => ({ goal: g, progress: progressFor(g, today) }));
+  activeDate = homeDate;
+  const goals = activeGoals(homePeriod);
+  const progressList = goals.map(g => ({ goal: g, progress: progressFor(g, homeDate) }));
   const doneCount = progressList.filter(p => p.progress.done).length;
-  const ratio = pct(doneCount, daily.length || 1);
-  const streak = daily.length ? Math.min(...daily.map(g => computeStreak(g, state.entries, today))) : 0;
+  const ratio = pct(doneCount, goals.length || 1);
+  const streak = goals.length ? Math.min(...goals.map(g => computeStreak(g, state.entries, homeDate))) : 0;
   const pending = progressList.filter(p => !p.progress.done);
   const done = progressList.filter(p => p.progress.done);
 
+  const today = new Date();
+  const weekly = activeGoals('weekly');
+  const monthly = activeGoals('monthly');
   const weeklyPending = weekly.filter(g => !progressFor(g, today).done);
   const daysInMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
   const monthlyPending = monthly.filter(g => !progressFor(g, today).done);
@@ -139,35 +167,57 @@ function renderHome() {
     (daysInMonth - today.getDate() < 3 && monthlyPending.length ? '<section class="card review"><h2>🗓️ Fin de mes: revisá tus objetivos mensuales</h2>' +
       monthlyPending.map(g => goalRow(g, progressFor(g, today), today)).join('') + '</section>' : '');
 
+  const tabsHtml = '<div class="periodtabs">' + PERIOD_TYPE_LABELS.map(([v, l]) =>
+    '<button type="button" data-action="set-home-period" data-value="' + v + '" aria-pressed="' + (homePeriod === v) + '">' + l + '</button>').join('') + '</div>';
+  const navHtml = '<div class="datenav">' + button('◀', 'home-step', 'ghost small', -1) +
+    '<span>' + homeDateLabel() + '</span>' + button('▶', 'home-step', 'ghost small', 1) +
+    (atPresentPeriod() ? '' : button('Hoy', 'home-today', 'ghost small')) + '</div>';
+  const heroLabel = homePeriod === 'daily' ? 'Cumplimiento de hoy' : homePeriod === 'weekly' ? 'Cumplimiento de la semana'
+    : homePeriod === 'monthly' ? 'Cumplimiento del mes' : 'Cumplimiento del año';
+
   root.innerHTML = reviewBanner +
-    '<div class="intro"><p class="eyebrow">' + fmt(Date.now(), { weekday: 'long', day: 'numeric', month: 'long' }) + '</p><h1>Hoy</h1></div>' +
-    '<section class="card hero"><p class="eyebrow">Cumplimiento de hoy</p><div class="big">' + ratio + '%</div>' +
+    '<div class="intro">' + tabsHtml + navHtml + '</div>' +
+    '<section class="card hero"><p class="eyebrow">' + heroLabel + '</p><div class="big">' + ratio + '%</div>' +
     '<div class="bar"><span style="width:' + ratio + '%"></span></div>' +
-    '<div class="chips"><span class="chip streak">🔥 racha ' + streak + (streak === 1 ? ' día' : ' días') + '</span><span class="chip">' + doneCount + '/' + daily.length + ' objetivos</span></div></section>' +
-    '<section class="card"><h2>Objetivos de hoy</h2>' +
-    (pending.length ? pending.map(p => goalRow(p.goal, p.progress, today)).join('') : '<p class="empty">Ya completaste todo lo de hoy. 🎉</p>') +
-    (done.length ? '<div class="spread" style="margin-top:14px"><h3>Completados</h3></div>' + done.map(p => goalRow(p.goal, p.progress, today)).join('') : '') +
-    '</section>' +
-    (weekly.length ? '<section class="card"><h2>Esta semana</h2>' + weekly.map(g => goalRow(g, progressFor(g, today), today)).join('') + '</section>' : '') +
-    (monthly.length || yearly.length ? '<section class="card"><h2>Metas más largas</h2>' +
-      monthly.map(g => goalRow(g, progressFor(g, today), today)).join('') +
-      yearly.map(g => goalRow(g, progressFor(g, today), today)).join('') + '</section>' : '');
+    '<div class="chips"><span class="chip streak">🔥 racha ' + streak + (streak === 1 ? ' período' : ' períodos') + '</span><span class="chip">' + doneCount + '/' + goals.length + ' objetivos</span></div></section>' +
+    '<section class="card"><h2>Objetivos</h2>' +
+    (pending.length ? pending.map(p => goalRow(p.goal, p.progress, homeDate)).join('') : '<p class="empty">Ya completaste todo. 🎉</p>') +
+    (done.length ? '<div class="spread" style="margin-top:14px"><h3>Completados</h3></div>' + done.map(p => goalRow(p.goal, p.progress, homeDate)).join('') : '') +
+    '</section>';
 }
 
 const PERIOD_PAST_LABEL = { daily: 'ayer', weekly: 'la semana pasada', monthly: 'el mes pasado', yearly: 'el año pasado' };
 function goalRow(goal, progress, date) {
   const color = CATEGORY_COLORS[goal.category] || CATEGORY_COLORS.otra;
-  const action = goal.kind === 'composite' ? 'open-composite' : goal.kind === 'text' ? 'open-text'
+  const isComposite = goal.kind === 'composite';
+  const isMood = goal.kind === 'mood';
+  const action = isComposite || isMood ? null : goal.kind === 'text' ? 'open-text'
     : goal.kind === 'simple' ? 'toggle-simple-goal' : 'open-amount';
+  const moodOpt = isMood ? MOOD_OPTIONS.find(m => m.id === progress.mood) : null;
   const checkContent = progress.done ? '✓' : progress.partial ? progress.current + '/' + progress.target : '';
+  const checkStyle = isMood && moodOpt ? ' style="background:' + moodOpt.color + ';border-color:' + moodOpt.color + ';color:#fff"' : '';
   const sub = goal.kind === 'simple' ? '' :
     goal.kind === 'text' ? (progress.done ? '' : 'Tocá para registrar') :
-    goal.kind === 'composite' ? progress.current + ' de ' + progress.target + ' pasos cumplidos' :
+    isComposite ? progress.current + ' de ' + progress.target + ' pasos cumplidos' :
+    isMood ? (moodOpt ? moodOpt.label : 'Tocá un color') :
     progress.current + (goal.unit ? ' ' + goal.unit : '') + ' de ' + progress.target + (goal.unit ? ' ' + goal.unit : '');
+  const checkHtml = action
+    ? '<button type="button" class="check" data-action="' + action + '" data-value="' + goal.id + '" data-done="' + !!progress.done + '" data-partial="' + !!progress.partial + '" aria-label="' + esc(goal.name) + '">' + checkContent + '</button>'
+    : '<div class="check static"' + checkStyle + ' data-done="' + !!progress.done + '" data-partial="' + !!progress.partial + '" aria-hidden="true">' + checkContent + '</div>';
+  const subdots = isComposite
+    ? '<div class="subchecks">' + (goal.subchecks || []).map(s => {
+        const done = (progress.doneIds || new Set()).has(s.id);
+        return '<button type="button" data-action="toggle-subcheck" data-value="' + goal.id + '|' + s.id + '" aria-pressed="' + done + '">' + (done ? '✓ ' : '') + esc(s.label) + '</button>';
+      }).join('') + '</div>'
+    : isMood
+    ? '<div class="subchecks mood">' + MOOD_OPTIONS.map(m =>
+        '<button type="button" class="mooddot" style="background:' + m.color + '" data-action="set-mood" data-value="' + goal.id + '|' + m.id + '" aria-pressed="' + (progress.mood === m.id) + '" aria-label="' + esc(m.label) + '"></button>').join('') + '</div>'
+    : '';
   return '<div class="goal' + (progress.done ? ' done' : '') + '">' +
-    '<button type="button" class="check" data-action="' + action + '" data-value="' + goal.id + '" data-done="' + !!progress.done + '" data-partial="' + !!progress.partial + '" aria-label="' + esc(goal.name) + '">' + checkContent + '</button>' +
+    checkHtml +
     '<div class="body"><strong><span class="category-dot" style="background:' + color + '"></span>' + (goal.nonNegotiable ? '<span class="nonneg">★</span>' : '') + goal.icon + ' ' + esc(goal.name) + '</strong>' +
     (sub ? '<small>' + esc(sub) + '</small>' : '') +
+    subdots +
     (progress.carry?.pending ? '<div class="chips"><span class="chip streak">⏳ pendiente de ' + PERIOD_PAST_LABEL[goal.frequency.type] + '</span>' +
       button('Saltear', 'dismiss-carryover', 'ghost small', goal.id) + '</div>' : '') +
     '</div></div>';
@@ -199,6 +249,7 @@ function kindLabel(goal) {
   if (goal.kind === 'duration') return 'Duración acumulada (' + (goal.unit || 'min') + ')';
   if (goal.kind === 'progressive-amount') return 'Progresivo: ' + goal.progressive.from + ' → ' + goal.progressive.to + ' ' + (goal.unit || '');
   if (goal.kind === 'text') return 'Registro con texto obligatorio';
+  if (goal.kind === 'mood') return 'Semáforo de ánimo';
   return goal.kind;
 }
 const KIND_OPTIONS = [
@@ -208,6 +259,7 @@ const KIND_OPTIONS = [
   ['duration', 'Duración acumulable (varias sesiones)'],
   ['progressive-amount', 'Cantidad con meta progresiva'],
   ['text', 'Confirmación con texto obligatorio'],
+  ['mood', 'Semáforo de ánimo (rojo/amarillo/azul/verde)'],
 ];
 const FREQ_OPTIONS = [['daily', 'Diaria'], ['weekly', 'Semanal'], ['monthly', 'Mensual'], ['yearly', 'Anual']];
 const CATEGORY_OPTIONS = Object.entries(CATEGORY_LABELS).map(([v, l]) => [v, l]);
@@ -266,50 +318,105 @@ function goalForm(goal) {
 
 // ---------- registro de objetivos ----------
 function toggleSimple(goalId) {
-  return change({ type: 'toggleSimple', goalId });
+  return change({ type: 'toggleSimple', goalId, time: activeDate.getTime() });
 }
-function openComposite(goalId) {
-  const goal = state.goals.find(g => g.id === goalId);
-  if (!goal) return;
-  const entries = entriesOf(goal, new Date());
-  const doneIds = new Set();
-  for (const e of entries) for (const id of e.subchecks || []) doneIds.add(id);
-  const ruleText = goal.completionRule?.mode === 'any' ? 'Alcanza con marcar uno.'
-    : goal.completionRule?.mode === 'min' ? 'Hace falta marcar al menos ' + (goal.completionRule.min ?? 1) + '.'
-    : 'Hay que marcar todos para darlo por cumplido.';
-  open(goal.icon + ' ' + goal.name,
-    (goal.subchecks || []).map(s => button(s.label, 'toggle-subcheck', doneIds.has(s.id) ? 'primary' : 'ghost', goal.id + '|' + s.id)).join('') +
-    '<p class="eyebrow" style="display:block;margin-top:14px">' + ruleText + '</p>');
+function aiReminderExtra(goal) {
+  const current = (goal.reminders || [])[0] || '';
+  return '<div class="ai-reminder"><p class="eyebrow">Recordatorio</p>' +
+    '<form id="ai-reminder-form"><input type="time" name="time" value="' + esc(current) + '">' +
+    '<button class="ghost small" type="submit">Guardar horario</button></form></div>';
+}
+function wireAiReminder(goal) {
+  const form = content.querySelector('#ai-reminder-form');
+  if (!form) return;
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const time = new FormData(form).get('time');
+    const reminders = time ? [time] : [];
+    await run(() => change({ type: 'updateGoal', id: goal.id, patch: { reminders } }, reminders.length ? 'Recordatorio guardado' : 'Recordatorio quitado'));
+  };
 }
 function openText(goalId) {
   const goal = state.goals.find(g => g.id === goalId);
   if (!goal) return;
-  const entry = entriesOf(goal, new Date())[0];
+  const entry = entriesOf(goal, activeDate)[0];
   const prior = [...new Set(state.entries.filter(e => e.goalId === goalId && !e.deleted && e.text).map(e => e.text))].slice(0, 8);
+  const suggestion = goal.aiAssist ? dailySuggestion(goal.aiAssist, goal.frequency.type, activeDate) : '';
   open(goal.icon + ' ' + goal.name,
+    (suggestion ? '<div class="suggestion"><p class="eyebrow">Sugerencia</p><p>' + esc(suggestion) + '</p></div>' : '') +
     field(goal.name, 'text', 'text', entry?.text || '', 'required maxlength="120" list="prior-list"') +
     '<datalist id="prior-list">' + prior.map(t => '<option value="' + esc(t) + '">').join('') + '</datalist>' + note(entry?.note),
-    data => change({ type: 'setText', goalId, text: data.get('text'), note: data.get('note') }, 'Registrado'));
+    data => change({ type: 'setText', goalId, text: data.get('text'), note: data.get('note'), time: activeDate.getTime() }, 'Registrado'),
+    undefined,
+    goal.aiAssist ? aiReminderExtra(goal) : '');
+  if (goal.aiAssist) wireAiReminder(goal);
 }
 function openAmount(goalId) {
   const goal = state.goals.find(g => g.id === goalId);
   if (!goal) return;
-  const progress = progressFor(goal, new Date());
+  if (goal.aiAssist === 'english') return openEnglishGoal(goal);
+  const progress = progressFor(goal, activeDate);
   const quantityUnit = !goal.unit || ['ml', 'min', 'pasos'].includes(goal.unit) ? null : goal.unit;
   if (!pickedSubtype || !(goal.subtypes || []).some(s => s.id === pickedSubtype)) pickedSubtype = goal.subtypes?.[0]?.id || null;
   const quick = goal.unit === 'ml' ? [100, 250, 500, 1000] : goal.unit === 'min' ? [1, 5, 10, 15] : goal.unit === 'pasos' ? [500, 1000, 2000] : quantityUnit ? [1] : [];
+  const suggestion = goal.aiAssist ? dailySuggestion(goal.aiAssist, goal.frequency.type, activeDate) : '';
   open(goal.icon + ' ' + goal.name,
     field('Cantidad a sumar', 'amount', 'number', '', 'min="0" step="1" required inputmode="numeric"') + note(''),
-    data => change({ type: 'addAmount', goalId, amount: data.get('amount'), subtype: pickedSubtype, note: data.get('note') }, 'Sumado'),
+    data => change({ type: 'addAmount', goalId, amount: data.get('amount'), subtype: pickedSubtype, note: data.get('note'), time: activeDate.getTime() }, 'Sumado'),
     undefined,
+    (suggestion ? '<div class="suggestion"><p class="eyebrow">Sugerencia</p><p>' + esc(suggestion) + '</p></div>' : '') +
     '<p>' + (progress.carry?.pending ? '⏳ Incluye lo pendiente de ' + PERIOD_PAST_LABEL[goal.frequency.type] + ' (meta duplicada). ' : '') +
     'Llevás <strong>' + progress.current + (goal.unit ? ' ' + goal.unit : '') + '</strong>' + (progress.target ? ' de ' + progress.target + (goal.unit ? ' ' + goal.unit : '') : '') + '.</p>' +
     (goal.subtypes ? '<div class="switch" id="subtype-switch">' + goal.subtypes.map(s => '<button type="button" data-action="pick-subtype" data-value="' + s.id + '" aria-pressed="' + (s.id === pickedSubtype) + '">' + esc(s.label) + '</button>').join('') + '</div>' : '') +
-    (quick.length ? '<div class="grid-quick">' + quick.map(v => button('+' + v, 'quick-amount', 'ghost', goal.id + '|' + v)).join('') + '</div>' : ''));
+    (quick.length ? '<div class="grid-quick">' + quick.map(v => button('+' + v, 'quick-amount', 'ghost', goal.id + '|' + v)).join('') + '</div>' : '') +
+    (goal.aiAssist ? aiReminderExtra(goal) : ''));
+  if (goal.aiAssist) wireAiReminder(goal);
+}
+
+// ---------- inglés: evalúa el nivel con tests cortos antes de la práctica libre ----------
+function openEnglishGoal(goal) {
+  const wk = weekKey(activeDate);
+  const weekEntries = state.entries.filter(e => e.goalId === goal.id && !e.deleted && weekKey(new Date(e.time)) === wk);
+  if (!weekEntries.some(e => (e.note || '').startsWith('Test:'))) return openEnglishQuiz(goal);
+  const progress = progressFor(goal, activeDate);
+  open(goal.icon + ' ' + goal.name,
+    field('Cantidad a sumar', 'amount', 'number', '', 'min="0" step="1" required inputmode="numeric"') + note(''),
+    data => change({ type: 'addAmount', goalId: goal.id, amount: data.get('amount'), note: data.get('note'), time: activeDate.getTime() }, 'Sumado'),
+    undefined,
+    '<div class="suggestion"><p class="eyebrow">Práctica</p><p>Ya hiciste el test de esta semana. Practicá libremente con el material que prefieras (apps, series, lectura).</p></div>' +
+    '<p>Llevás <strong>' + progress.current + ' min</strong>' + (progress.target ? ' de ' + progress.target + ' min' : '') + '.</p>' +
+    '<div class="grid-quick">' + [1, 5, 10, 15].map(v => button('+' + v, 'quick-amount', 'ghost', goal.id + '|' + v)).join('') + '</div>' +
+    aiReminderExtra(goal));
+  wireAiReminder(goal);
+}
+function openEnglishQuiz(goal) {
+  quizState = { goal, questions: englishQuizFor(activeDate), answers: new Array(3).fill(null) };
+  renderQuizModal();
+}
+function renderQuizModal() {
+  const { goal, questions, answers } = quizState;
+  open(goal.icon + ' Test rápido de inglés',
+    '<p>Una vez por semana, 3 preguntas cortas para ver en qué nivel estás. Respondé lo que te salga, no hace falta estudiar.</p>' +
+    questions.map((q, qi) => '<div class="quiz-q"><p><strong>' + (qi + 1) + '.</strong> ' + esc(q.q) + '</p>' +
+      '<div class="subchecks">' + q.options.map((opt, oi) =>
+        '<button type="button" data-action="quiz-answer" data-value="' + qi + '|' + oi + '" aria-pressed="' + (answers[qi] === oi) + '">' + esc(opt) + '</button>').join('') + '</div></div>').join('') +
+    '<div class="actions">' + button('Enviar', 'quiz-submit', 'primary') + '</div>' +
+    aiReminderExtra(goal));
+  const submitBtn = content.querySelector('[data-action="quiz-submit"]');
+  if (submitBtn) submitBtn.disabled = answers.some(a => a === null);
+  wireAiReminder(goal);
 }
 
 // ---------- calendario ----------
+const PERIOD_TYPE_NAMES = { daily: 'diarios', weekly: 'semanales', monthly: 'mensuales', yearly: 'anuales' };
 function renderCalendar() {
+  const tabsHtml = '<div class="periodtabs">' + PERIOD_TYPE_LABELS.map(([v, l]) =>
+    '<button type="button" data-action="set-cal-period" data-value="' + v + '" aria-pressed="' + (calPeriod === v) + '">' + l + '</button>').join('') + '</div>';
+  root.innerHTML = '<div class="intro"><h1>Calendario</h1>' + tabsHtml + '</div>' +
+    (calPeriod === 'daily' ? dailyCalendarBody() : calPeriod === 'weekly' ? weeklyCalendarBody()
+      : calPeriod === 'monthly' ? monthlyCalendarBody() : yearlyCalendarBody());
+}
+function dailyCalendarBody() {
   const monthLabel = fmt(cal, { month: 'long', year: 'numeric' });
   const first = new Date(cal.getFullYear(), cal.getMonth(), 1);
   const startOffset = (first.getDay() + 6) % 7;
@@ -323,20 +430,58 @@ function renderCalendar() {
     const date = dayKey(new Date(cal.getFullYear(), cal.getMonth(), d));
     cells.push('<button type="button" data-action="day" data-value="' + date + '" aria-pressed="' + (date === selected) + '" class="' + (hasMarks(date) ? 'has ' : '') + (date === today ? 'today' : '') + '">' + d + '</button>');
   }
-  root.innerHTML = '<div class="intro"><h1>Calendario</h1></div>' +
-    '<section class="card"><div class="spread"><h2>' + monthLabel + '</h2><div class="actions">' + button('◀', 'step', 'ghost', -1) + button('Hoy', 'today') + button('▶', 'step', 'ghost', 1) + '</div></div>' +
+  return '<section class="card"><div class="spread"><h2>' + monthLabel + '</h2><div class="actions">' + button('◀', 'cal-step', 'ghost', -1) + button('Hoy', 'cal-today') + button('▶', 'cal-step', 'ghost', 1) + '</div></div>' +
     '<div class="calendar">' + ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map(d => '<small>' + d + '</small>').join('') + cells.join('') + '</div></section>' +
-    '<section class="card"><h2>' + niceDay(selected) + '</h2>' + dayDetail(selected) + '</section>';
+    '<section class="card"><h2>' + niceDay(selected) + '</h2>' + periodDetail('daily', selected, new Date(selected + 'T12:00')) + '</section>';
 }
-function dayDetail(dateKey) {
-  const date = new Date(dateKey + 'T12:00');
-  const daily = activeGoals('daily');
-  if (!daily.length) return '<p class="empty">Todavía no hay objetivos diarios.</p>';
-  return daily.map(g => {
-    const entries = state.entries.filter(e => e.goalId === g.id && !e.deleted && e.period === dateKey);
-    const progress = progressFor(g, date);
-    const status = progress.done ? '✓ cumplido' : progress.partial ? progress.current + '/' + progress.target : 'No registrado';
-    return '<div class="row"><div><h3>' + g.icon + ' ' + esc(g.name) + '</h3><p>' + status + (entries[0]?.note ? ' · ' + esc(entries[0].note) : '') + '</p></div>' +
+function weeklyCalendarBody() {
+  const monthLabel = fmt(cal, { month: 'long', year: 'numeric' });
+  const daysInMonth = new Date(cal.getFullYear(), cal.getMonth() + 1, 0).getDate();
+  const weeks = [];
+  const seen = new Set();
+  for (let d = 1; d <= daysInMonth; d++) {
+    const date = new Date(cal.getFullYear(), cal.getMonth(), d);
+    const wk = weekKey(date);
+    if (seen.has(wk)) continue;
+    seen.add(wk);
+    weeks.push(date);
+  }
+  const selectedWeek = weekKey(new Date(selected + 'T12:00'));
+  const rows = weeks.map(repDate => {
+    const start = periodStart('weekly', repDate);
+    const end = addDays(start, 6);
+    const label = fmt(start, { day: 'numeric', month: 'short' }) + ' – ' + fmt(end, { day: 'numeric', month: 'short' });
+    return '<button type="button" class="weekrow' + (weekKey(repDate) === selectedWeek ? ' active' : '') + '" data-action="pick-week" data-value="' + dayKey(repDate) + '">' + label + '</button>';
+  }).join('');
+  const repDate = new Date(selected + 'T12:00');
+  return '<section class="card"><div class="spread"><h2>' + monthLabel + '</h2><div class="actions">' + button('◀', 'cal-step', 'ghost', -1) + button('Hoy', 'cal-today') + button('▶', 'cal-step', 'ghost', 1) + '</div></div>' +
+    '<div class="weeklist">' + rows + '</div></section>' +
+    '<section class="card"><h2>Semana seleccionada</h2>' + periodDetail('weekly', weekKey(repDate), repDate) + '</section>';
+}
+function monthlyCalendarBody() {
+  const year = cal.getFullYear();
+  const selectedMonth = monthKey(new Date(selected + 'T12:00'));
+  const months = Array.from({ length: 12 }, (_, i) => new Date(year, i, 1));
+  const cells = months.map(m => '<button type="button" class="monthcell' + (monthKey(m) === selectedMonth ? ' active' : '') + '" data-action="pick-month" data-value="' + dayKey(m) + '">' + fmt(m, { month: 'short' }) + '</button>').join('');
+  const repDate = new Date(selected + 'T12:00');
+  return '<section class="card"><div class="spread"><h2>' + year + '</h2><div class="actions">' + button('◀', 'cal-step', 'ghost', -1) + button('Hoy', 'cal-today') + button('▶', 'cal-step', 'ghost', 1) + '</div></div>' +
+    '<div class="monthgrid">' + cells + '</div></section>' +
+    '<section class="card"><h2>Mes seleccionado</h2>' + periodDetail('monthly', monthKey(repDate), repDate) + '</section>';
+}
+function yearlyCalendarBody() {
+  const repDate = new Date(selected + 'T12:00');
+  return '<section class="card"><div class="spread"><h2>' + repDate.getFullYear() + '</h2><div class="actions">' + button('◀', 'cal-step', 'ghost', -1) + button('Hoy', 'cal-today') + button('▶', 'cal-step', 'ghost', 1) + '</div></div></section>' +
+    '<section class="card"><h2>Objetivos anuales</h2>' + periodDetail('yearly', yearKey(repDate), repDate) + '</section>';
+}
+function periodDetail(periodType, periodKeyValue, referenceDate) {
+  const goals = activeGoals(periodType);
+  if (!goals.length) return '<p class="empty">Todavía no hay objetivos ' + PERIOD_TYPE_NAMES[periodType] + '.</p>';
+  return goals.map(g => {
+    const entries = state.entries.filter(e => e.goalId === g.id && !e.deleted && e.period === periodKeyValue);
+    const progress = computeProgress(g, entries, referenceDate);
+    const status = progress.done ? '✓ cumplido' : progress.partial ? progress.current + '/' + progress.target : (g.kind === 'mood' ? 'Sin registrar' : 'No registrado');
+    const extra = g.kind === 'mood' && progress.mood ? ' · ' + (MOOD_OPTIONS.find(m => m.id === progress.mood)?.label || '') : '';
+    return '<div class="row"><div><h3>' + g.icon + ' ' + esc(g.name) + '</h3><p>' + status + extra + (entries[0]?.note ? ' · ' + esc(entries[0].note) : '') + '</p></div>' +
       (entries.length ? button('Eliminar', 'delete-entry', 'danger', entries[0].id) : '') + '</div>';
   }).join('');
 }
@@ -489,7 +634,6 @@ function dispatch(action, value) {
       if (!carry?.pending) break;
       return run(() => change({ type: 'dismissCarryOver', goalId: value, period: carry.missedPeriod }, 'Pendiente salteado'));
     }
-    case 'open-composite': openComposite(value); break;
     case 'open-text': openText(value); break;
     case 'open-amount': openAmount(value); break;
     case 'pick-subtype': {
@@ -499,18 +643,49 @@ function dispatch(action, value) {
     }
     case 'quick-amount': {
       const [goalId, amount] = value.split('|');
-      return run(async () => { await change({ type: 'addAmount', goalId, amount: Number(amount), subtype: pickedSubtype }, 'Sumado'); modal.close(); });
+      return run(async () => { await change({ type: 'addAmount', goalId, amount: Number(amount), subtype: pickedSubtype, time: activeDate.getTime() }, 'Sumado'); modal.close(); });
     }
     case 'toggle-subcheck': {
       const [goalId, subcheckId] = value.split('|');
-      return run(async () => { await change({ type: 'toggleSubcheck', goalId, subcheckId }); openComposite(goalId); });
+      return run(() => change({ type: 'toggleSubcheck', goalId, subcheckId, time: activeDate.getTime() }));
+    }
+    case 'set-mood': {
+      const [goalId, mood] = value.split('|');
+      return run(() => change({ type: 'setMood', goalId, mood, time: activeDate.getTime() }));
+    }
+    case 'quiz-answer': {
+      const [qi, oi] = value.split('|').map(Number);
+      if (quizState) { quizState.answers[qi] = oi; renderQuizModal(); }
+      break;
+    }
+    case 'quiz-submit': {
+      if (!quizState || quizState.answers.some(a => a === null)) break;
+      const { goal, questions, answers } = quizState;
+      const score = questions.reduce((s, q, i) => s + (answers[i] === q.answer ? 1 : 0), 0);
+      return run(async () => {
+        await change({ type: 'addAmount', goalId: goal.id, amount: goal.target || 5, note: 'Test: ' + score + '/' + questions.length, time: activeDate.getTime() }, 'Test enviado: ' + score + '/' + questions.length);
+        quizState = null;
+        modal.close();
+      });
     }
     case 'delete-entry': {
       if (confirm('¿Eliminar este registro?')) return run(async () => { await change({ type: 'deleteEntry', id: value }, 'Eliminado'); });
       break;
     }
-    case 'step': cal = new Date(cal.getFullYear(), cal.getMonth() + Number(value), 1); selected = dayKey(cal); renderCalendar(); break;
-    case 'today': selected = dayKey(new Date()); cal = new Date(selected + 'T12:00'); renderCalendar(); break;
+    case 'set-home-period': homePeriod = value; homeDate = new Date(); renderHome(); break;
+    case 'home-step': stepHomeDate(Number(value)); renderHome(); break;
+    case 'home-today': homeDate = new Date(); renderHome(); break;
+    case 'set-cal-period': calPeriod = value; selected = dayKey(new Date()); cal = new Date(selected + 'T12:00'); renderCalendar(); break;
+    case 'cal-step': {
+      const n = Number(value);
+      cal = (calPeriod === 'monthly' || calPeriod === 'yearly') ? new Date(cal.getFullYear() + n, cal.getMonth(), 1) : new Date(cal.getFullYear(), cal.getMonth() + n, 1);
+      selected = dayKey(cal);
+      renderCalendar();
+      break;
+    }
+    case 'cal-today': selected = dayKey(new Date()); cal = new Date(selected + 'T12:00'); renderCalendar(); break;
+    case 'pick-week': selected = value; renderCalendar(); break;
+    case 'pick-month': selected = value; renderCalendar(); break;
     case 'day': selected = value; renderCalendar(); break;
     case 'set-theme': return run(async () => { await change({ type: 'setSetting', key: 'theme', value }); applyTheme(); settingsModal(); });
     case 'toggle-reminders': return run(async () => {

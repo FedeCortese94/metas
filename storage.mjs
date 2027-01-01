@@ -104,6 +104,16 @@ export function commit(state, action) {
       return { ...state, entries: [...entries, { id: uid(), goalId: goal.id, period, time, kind: 'composite', subchecks: nextSub }] };
     }
 
+    case 'setMood': {
+      const goal = goals.find(g => g.id === action.goalId);
+      if (!goal) return state;
+      const period = periodKey(goal.frequency.type, new Date(time));
+      const existing = findOpenEntry(state, goal.id, period);
+      if (existing && existing.mood === action.mood) return { ...state, entries: entries.map(e => e.id === existing.id ? { ...e, deleted: true } : e) };
+      if (existing) return { ...state, entries: entries.map(e => e.id === existing.id ? { ...e, mood: action.mood, time } : e) };
+      return { ...state, entries: [...entries, { id: uid(), goalId: goal.id, period, time, kind: 'mood', mood: action.mood }] };
+    }
+
     case 'updateEntry':
       return { ...state, entries: entries.map(e => e.id === action.id ? { ...e, ...action.patch, editedAt: time } : e) };
     case 'deleteEntry':
