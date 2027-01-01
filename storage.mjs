@@ -1,4 +1,4 @@
-import { periodKey, defaultGoals, uid } from './goals.mjs';
+import { periodKey, defaultGoals, uid, AI_DEFAULT_REMINDERS } from './goals.mjs';
 
 const DB_NAME = 'metas';
 const STORE = 'local';
@@ -25,7 +25,13 @@ export async function load() {
 }
 function migrate(state) {
   if (!state) return emptyState();
-  return { ...emptyState(), ...state, settings: { ...emptyState().settings, ...state.settings } };
+  const merged = { ...emptyState(), ...state, settings: { ...emptyState().settings, ...state.settings } };
+  merged.goals = merged.goals.map(g => {
+    if (g.name.trim().toLowerCase() === 'registro de salud' && g.active) return { ...g, active: false };
+    if (g.aiAssist && !(g.reminders || []).length && AI_DEFAULT_REMINDERS[g.aiAssist]) return { ...g, reminders: [AI_DEFAULT_REMINDERS[g.aiAssist]] };
+    return g;
+  });
+  return merged;
 }
 export async function save(state) {
   const d = await db();

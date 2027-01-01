@@ -93,6 +93,9 @@ export const AI_SUGGESTIONS = {
     'Una clase o actividad nueva para hacer en pareja.',
   ],
 };
+export const AI_DEFAULT_REMINDERS = {
+  reading: '20:00', english: '19:00', learning: '09:00', weeklyChallenge: '18:00', monthlyExperience: '18:30',
+};
 export function dailySuggestion(pool, periodType, date = new Date()) {
   const list = AI_SUGGESTIONS[pool] || [];
   if (!list.length) return '';
@@ -255,19 +258,15 @@ export function defaultGoals(now = Date.now()) {
     { ...base, id: uid(), order: next(), name: 'Un ratito de sol', description: 'Si las condiciones lo permiten.',
       icon: '☀️', category: 'salud', nonNegotiable: true, kind: 'simple', frequency: { type: 'daily' } },
     { ...base, id: uid(), order: next(), name: 'Leer con IA', description: '10 minutos de contenido personalizado. Por ahora elegilo vos: la curaduría automática es un paso futuro.',
-      icon: '📚', category: 'crecimiento', nonNegotiable: false, kind: 'duration', unit: 'min', target: 10, frequency: { type: 'daily' }, aiAssist: 'reading' },
+      icon: '📚', category: 'crecimiento', nonNegotiable: false, kind: 'duration', unit: 'min', target: 10, frequency: { type: 'daily' }, aiAssist: 'reading', reminders: [AI_DEFAULT_REMINDERS.reading] },
     { ...base, id: uid(), order: next(), name: 'Inglés con IA', description: '5 minutos de práctica adaptativa. Empieza con tests cortos de vez en cuando para evaluar tu nivel.',
-      icon: '🇬🇧', category: 'educacion', nonNegotiable: false, kind: 'duration', unit: 'min', target: 5, frequency: { type: 'daily' }, aiAssist: 'english' },
+      icon: '🇬🇧', category: 'educacion', nonNegotiable: false, kind: 'duration', unit: 'min', target: 5, frequency: { type: 'daily' }, aiAssist: 'english', reminders: [AI_DEFAULT_REMINDERS.english] },
     { ...base, id: uid(), order: next(), name: 'Aprender algo nuevo con IA', description: '1 minuto por día. Por ahora elegí vos el tema.',
-      icon: '💡', category: 'crecimiento', nonNegotiable: false, kind: 'duration', unit: 'min', target: 1, frequency: { type: 'daily' }, aiAssist: 'learning' },
+      icon: '💡', category: 'crecimiento', nonNegotiable: false, kind: 'duration', unit: 'min', target: 1, frequency: { type: 'daily' }, aiAssist: 'learning', reminders: [AI_DEFAULT_REMINDERS.learning] },
     { ...base, id: uid(), order: next(), name: 'Escribirle a un amigo', description: 'Elegí a quién: registrá obligatoriamente su nombre.',
       icon: '🤝', category: 'relaciones', nonNegotiable: false, kind: 'text', frequency: { type: 'daily' } },
     { ...base, id: uid(), order: next(), name: 'Estado de ánimo', description: 'Semáforo del día: rojo mal día, amarillo más o menos, azul normal/bueno, verde excelente.',
       icon: '🚦', category: 'salud', nonNegotiable: false, kind: 'mood', frequency: { type: 'daily' } },
-    { ...base, id: uid(), order: next(), name: 'Registro de salud', description: 'Sueño, estrés y molestias de la jornada. Completalo antes de las 23:00.',
-      icon: '🩺', category: 'salud', nonNegotiable: false, kind: 'composite', reminders: ['22:30'],
-      subchecks: [{ id: 'sueno', label: 'Horas de sueño' }, { id: 'estres', label: 'Estrés' }, { id: 'molestias', label: 'Molestias físicas' }],
-      completionRule: { mode: 'all' }, frequency: { type: 'daily' } },
 
     // --- Semanales (revisión obligatoria los sábados) ---
     { ...base, id: uid(), order: next(), name: 'Ejercicio', description: 'Cuatro sesiones a la semana.',
@@ -283,7 +282,7 @@ export function defaultGoals(now = Date.now()) {
     { ...base, id: uid(), order: next(), name: 'Cocinar algo diferente', description: 'Contanos qué cocinaste.',
       icon: '🍳', category: 'otra', nonNegotiable: false, kind: 'text', frequency: { type: 'weekly' } },
     { ...base, id: uid(), order: next(), name: 'Desafío sorpresa semanal', description: 'Por ahora elegilo vos y contanos cuál fue: la generación automática por IA es un paso futuro.',
-      icon: '🎲', category: 'crecimiento', nonNegotiable: false, kind: 'text', frequency: { type: 'weekly' }, aiAssist: 'weeklyChallenge' },
+      icon: '🎲', category: 'crecimiento', nonNegotiable: false, kind: 'text', frequency: { type: 'weekly' }, aiAssist: 'weeklyChallenge', reminders: [AI_DEFAULT_REMINDERS.weeklyChallenge] },
     { ...base, id: uid(), order: next(), name: 'Una o dos copas de vino', description: 'Opcional.',
       icon: '🍷', category: 'salud', nonNegotiable: false, kind: 'simple', frequency: { type: 'weekly' } },
     { ...base, id: uid(), order: next(), name: 'Plan con amigos', description: '',
@@ -299,7 +298,7 @@ export function defaultGoals(now = Date.now()) {
     { ...base, id: uid(), order: next(), name: 'Probar un restaurante nuevo', description: 'Contanos cuál.',
       icon: '🍽️', category: 'otra', nonNegotiable: false, kind: 'text', frequency: { type: 'monthly' } },
     { ...base, id: uid(), order: next(), name: 'Experiencia sorpresa mensual', description: 'Algo nuevo, diferente, un regalo útil o una actividad fuera de lo habitual. Por ahora elegila vos; la personalización por IA según gustos, presupuesto e historial es un paso futuro. Contanos qué hiciste.',
-      icon: '🎁', category: 'crecimiento', nonNegotiable: false, kind: 'text', frequency: { type: 'monthly' }, aiAssist: 'monthlyExperience' },
+      icon: '🎁', category: 'crecimiento', nonNegotiable: false, kind: 'text', frequency: { type: 'monthly' }, aiAssist: 'monthlyExperience', reminders: [AI_DEFAULT_REMINDERS.monthlyExperience] },
 
     // --- Anuales (se consultan en cualquier momento) ---
     { ...base, id: uid(), order: next(), name: 'Operarme de la rodilla', description: 'Si está médicamente indicado.',

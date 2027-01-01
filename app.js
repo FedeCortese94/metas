@@ -589,6 +589,15 @@ function applyTheme() {
 }
 
 // ---------- recordatorios locales (solo funcionan con la app abierta o recién usada) ----------
+function aiNotificationBody(goal, date) {
+  if (!goal.aiAssist) return goal.description || 'Todavía no lo registraste hoy.';
+  if (goal.aiAssist === 'english') {
+    const wk = weekKey(date);
+    const hasQuiz = state.entries.some(e => e.goalId === goal.id && !e.deleted && weekKey(new Date(e.time)) === wk && (e.note || '').startsWith('Test:'));
+    return hasQuiz ? 'Practicá un rato con el material que prefieras.' : 'Tocá para hacer el test rápido de esta semana.';
+  }
+  return dailySuggestion(goal.aiAssist, goal.frequency.type, date) || goal.description || 'Todavía no lo registraste hoy.';
+}
 const firedReminders = new Set();
 function checkReminders() {
   if (!state.settings.remindersEnabled || !('Notification' in window) || Notification.permission !== 'granted') return;
@@ -612,7 +621,7 @@ function checkReminders() {
       }
       if (!progress.done && (goal.reminders || []).includes(hhmm)) fire(goal.id, goal.icon + ' ' + goal.name, goal.description || 'Todavía no lo completaste hoy.');
     } else if (!progress.done && (goal.reminders || []).includes(hhmm)) {
-      fire(goal.id, goal.icon + ' ' + goal.name, goal.description || 'Todavía no lo registraste hoy.');
+      fire(goal.id, goal.icon + ' ' + goal.name, aiNotificationBody(goal, now));
     }
   }
 }
