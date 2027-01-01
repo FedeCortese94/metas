@@ -249,7 +249,8 @@ function goalAdminRow(goal) {
   const color = CATEGORY_COLORS[goal.category] || CATEGORY_COLORS.otra;
   return '<div class="row"><div><h3><span class="category-dot" style="background:' + color + '"></span>' + goal.icon + ' ' + esc(goal.name) + (goal.active ? '' : ' (archivado)') + '</h3>' +
     '<p>' + CATEGORY_LABELS[goal.category] + ' · ' + kindLabel(goal) + '</p></div>' +
-    '<div class="actions">' + button('Editar', 'edit-goal', 'ghost', goal.id) + button(goal.active ? 'Archivar' : 'Reactivar', 'toggle-goal-active', 'ghost', goal.id) + '</div></div>';
+    '<div class="actions">' + button('Editar', 'edit-goal', 'ghost', goal.id) + button(goal.active ? 'Archivar' : 'Reactivar', 'toggle-goal-active', 'ghost', goal.id) +
+    button('Eliminar', 'delete-goal', 'danger', goal.id) + '</div></div>';
 }
 function kindLabel(goal) {
   if (goal.kind === 'simple') return 'Confirmación simple';
@@ -570,6 +571,14 @@ function dispatch(action, value) {
     case 'edit-goal': goalForm(state.goals.find(g => g.id === value)); break;
     case 'archive-goal': return run(async () => { await change({ type: 'updateGoal', id: value, patch: { active: false } }); modal.close(); });
     case 'toggle-goal-active': { const g = state.goals.find(g => g.id === value); return run(() => change({ type: 'updateGoal', id: value, patch: { active: !g.active } })); }
+    case 'delete-goal': {
+      const g = state.goals.find(g => g.id === value);
+      if (!g) break;
+      if (confirm('¿Eliminar definitivamente "' + g.name + '" y todos sus registros? No se puede deshacer.')) {
+        return run(() => change({ type: 'deleteGoal', id: value }, 'Objetivo eliminado'));
+      }
+      break;
+    }
     case 'purge-archived': {
       const count = state.goals.filter(g => !g.active).length;
       if (!count) break;

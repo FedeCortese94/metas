@@ -139,6 +139,17 @@ export function commit(state, action) {
     case 'updateGoal':
       return { ...state, goals: goals.map(g => g.id === action.id ? { ...g, ...action.patch } : g) };
 
+    case 'deleteGoal': {
+      const id = action.id;
+      if (!goals.some(g => g.id === id)) return state;
+      return {
+        ...state,
+        goals: goals.filter(g => g.id !== id),
+        entries: entries.filter(e => e.goalId !== id),
+        dismissals: (state.dismissals || []).filter(d => d.goalId !== id),
+      };
+    }
+
     case 'purgeArchivedGoals': {
       const archivedIds = new Set(goals.filter(g => !g.active).map(g => g.id));
       if (!archivedIds.size) return state;
