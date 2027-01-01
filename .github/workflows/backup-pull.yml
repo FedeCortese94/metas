@@ -1,0 +1,43 @@
+name: Jalar copia de seguridad cifrada
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  pull-backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Descargar el blob cifrado desde el Worker
+        env:
+          BACKUP_ID: ${{ secrets.METAS_BACKUP_ID }}
+        run: |
+          if [ -z "$BACKUP_ID" ]; then
+            echo "Falta el secreto METAS_BACKUP_ID (el código de Ajustes, no la clave secreta). Nada que hacer todavía."
+            exit 0
+          fi
+          mkdir -p backups
+          status=$(curl -sf -o backups/latest.json -w '%{http_code}' \
+            "https://metas-backup.cortese-federico-a2013.workers.dev/backup/$BACKUP_ID" || echo "000")
+          if [ "$status" != "200" ]; then
+            echo "Todavía no hay copia guardada para ese código (status $status). Nada que hacer."
+            exit 0
+          fi
+
+      - name: Commitear solo si cambió
+        run: |
+          git config user.name "metas-backup-bot"
+          git config user.email "actions@github.com"
+          if [ -f backups/latest.json ]; then
+            git add backups/latest.json
+            if ! git diff --cached --quiet; then
+              git commit -m "Copia de seguridad automática $(date -u +%F\ %H:%M)"
+              git push
+            fi
+          fi
