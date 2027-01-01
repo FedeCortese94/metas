@@ -2,7 +2,8 @@ import * as storage from './storage.mjs';
 import * as backup from './backup.mjs';
 import {
   dayKey, weekKey, monthKey, yearKey, periodKey, periodStart, addDays,
-  computeProgress, computeStreak, resolveTarget, CATEGORY_COLORS, CATEGORY_LABELS, uid,
+  computeProgress, computeStreak, carryOverStatus, defaultGoals,
+  CATEGORY_COLORS, CATEGORY_LABELS, uid,
 } from './goals.mjs';
 
 const root = document.querySelector('#root');
@@ -41,6 +42,14 @@ function activeGoals(freqType) {
 function entriesOf(goal, date) {
   const key = periodKey(goal.frequency.type, date);
   return state.entries.filter(e => e.goalId === goal.id && !e.deleted && e.period === key);
+}
+// Progreso real a mostrar: si el objetivo arrastra un período incumplido, exige el doble (si tiene cantidad).
+function progressFor(goal, date) {
+  const base = computeProgress(goal, entriesOf(goal, date), date);
+  const carry = carryOverStatus(goal, state.entries, state.dismissals, date);
+  if (!carry.pending || !['amount', 'duration', 'progressive-amount'].includes(goal.kind)) return { ...base, carry };
+  const target = base.target * 2;
+  return { ...base, target, done: base.current >= target, partial: base.current > 0 && base.current < target, carry };
 }
 function notify(text) {
   toastEl.textContent = text;
@@ -114,7 +123,7 @@ function renderHome() {
   const weekly = activeGoals('weekly');
   const monthly = activeGoals('monthly');
   const yearly = activeGoals('yearly');
-  const progressList = daily.map(g => ({ goal: g, progress: computeProgress(g, entriesOf(g, today), today) }));
+  const progressList = daily.map(g => ({ goal: g, progress: progressFor(g, today) }));
   const doneCount = progressList.filter(p => p.progress.done).length;
   const ratio = pct(doneCount, daily.length || 1);
   const streak = daily.length ? Math.min(...daily.map(g => computeStreak(g, state.entries, today))) : 0;
@@ -129,12 +138,13 @@ function renderHome() {
     (pending.length ? pending.map(p => goalRow(p.goal, p.progress, today)).join('') : '<p class="empty">Ya completaste todo lo de hoy. 🎉</p>') +
     (done.length ? '<div class="spread" style="margin-top:14px"><h3>Completados</h3></div>' + done.map(p => goalRow(p.goal, p.progress, today)).join('') : '') +
     '</section>' +
-    (weekly.length ? '<section class="card"><h2>Esta semana</h2>' + weekly.map(g => goalRow(g, computeProgress(g, entriesOf(g, today), today), today)).join('') + '</section>' : '') +
+    (weekly.length ? '<section class="card"><h2>Esta semana</h2>' + weekly.map(g => goalRow(g, progressFor(g, today), today)).join('') + '</section>' : '') +
     (monthly.length || yearly.length ? '<section class="card"><h2>Metas más largas</h2>' +
-      monthly.map(g => goalRow(g, computeProgress(g, entriesOf(g, today), today), today)).join('') +
-      yearly.map(g => goalRow(g, computeProgress(g, entriesOf(g, today), today), today)).join('') + '</section>' : '');
+      monthly.map(g => goalRow(g, progressFor(g, today), today)).join('') +
+      yearly.map(g => goalRow(g, progressFor(g, today), today)).join('') + '</section>' : '');
 }
 
+const PERIOD_PAST_LABEL = { daily: 'ayer', weekly: 'la semana pasada', monthly: 'el mes pasado', yearly: 'el año pasado' };
 function goalRow(goal, progress, date) {
   const color = CATEGORY_COLORS[goal.category] || CATEGORY_COLORS.otra;
   const action = goal.kind === 'composite' ? 'open-composite' : goal.kind === 'text' ? 'open-text'
@@ -147,14 +157,19 @@ function goalRow(goal, progress, date) {
   return '<div class="goal' + (progress.done ? ' done' : '') + '">' +
     '<button type="button" class="check" data-action="' + action + '" data-value="' + goal.id + '" data-done="' + !!progress.done + '" data-partial="' + !!progress.partial + '" aria-label="' + esc(goal.name) + '">' + checkContent + '</button>' +
     '<div class="body"><strong><span class="category-dot" style="background:' + color + '"></span>' + (goal.nonNegotiable ? '<span class="nonneg">★</span>' : '') + goal.icon + ' ' + esc(goal.name) + '</strong>' +
-    (sub ? '<small>' + esc(sub) + '</small>' : '') + '</div></div>';
+    (sub ? '<small>' + esc(sub) + '</small>' : '') +
+    (progress.carry?.pending ? '<div class="chips"><span class="chip streak">⏳ pendiente de ' + PERIOD_PAST_LABEL[goal.frequency.type] + '</span>' +
+      button('Saltear', 'dismiss-carryover', 'ghost small', goal.id) + '</div>' : '') +
+    '</div></div>';
 }
 
 // ---------- objetivos (alta / gestión) ----------
 function renderGoalsPage() {
   const groups = [['daily', 'Diarios'], ['weekly', 'Semanales'], ['monthly', 'Mensuales'], ['yearly', 'Anuales']];
+  const missing = defaultGoals(Date.now()).filter(d => !state.goals.some(g => g.name.trim().toLowerCase() === d.name.trim().toLowerCase()));
   root.innerHTML = '<div class="intro"><h1>Objetivos</h1><p>Creá, editá o archivá tus objetivos. Los cambios no alteran lo ya registrado.</p></div>' +
-    '<div class="actions" style="margin-bottom:16px">' + button('Nuevo objetivo', 'new-goal', 'primary') + '</div>' +
+    '<div class="actions" style="margin-bottom:16px">' + button('Nuevo objetivo', 'new-goal', 'primary') +
+    (missing.length ? button('Agregar ' + missing.length + ' objetivos sugeridos nuevos', 'add-missing-defaults', 'ghost') : '') + '</div>' +
     groups.map(([type, label]) => {
       const goals = state.goals.filter(g => g.frequency.type === type).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
       if (!goals.length) return '';
@@ -188,6 +203,16 @@ const FREQ_OPTIONS = [['daily', 'Diaria'], ['weekly', 'Semanal'], ['monthly', 'M
 const CATEGORY_OPTIONS = Object.entries(CATEGORY_LABELS).map(([v, l]) => [v, l]);
 const RULE_OPTIONS = [['all', 'Hay que cumplir todos'], ['any', 'Alcanza con uno'], ['min', 'Mínimo una cantidad']];
 
+const subchecksToLines = subchecks => (subchecks || []).map(s => s.label + (s.reminders?.length ? ' | ' + s.reminders.join(',') : '')).join('\n');
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+function parseSubchecksLines(text, prevSub) {
+  return text.split('\n').map(line => line.trim()).filter(Boolean).map((line, i) => {
+    const [labelPart, remindersPart] = line.split('|');
+    const label = labelPart.trim();
+    const reminders = (remindersPart || '').split(',').map(t => t.trim()).filter(t => TIME_RE.test(t));
+    return { id: prevSub[i]?.id || uid(), label, reminders };
+  });
+}
 function goalForm(goal) {
   const g = goal || { icon: '🎯', category: 'otra', kind: 'simple', frequency: { type: 'daily' }, completionRule: { mode: 'all' }, progressive: {} };
   open(goal ? 'Editar objetivo' : 'Nuevo objetivo',
@@ -198,24 +223,25 @@ function goalForm(goal) {
     selectField('Frecuencia', 'freq', FREQ_OPTIONS, g.frequency.type) +
     selectField('Tipo de cumplimiento', 'kind', KIND_OPTIONS, g.kind) +
     '<label><input type="checkbox" name="nonneg" style="width:auto;min-height:auto" ' + (g.nonNegotiable ? 'checked' : '') + '> No negociable</label>' +
+    '<label><input type="checkbox" name="carryOver" style="width:auto;min-height:auto" ' + (g.carryOver ? 'checked' : '') + '> Si no se cumple, arrastrar como pendiente al período siguiente (exige el doble o saltear manualmente)</label>' +
+    field('Recordatorios (horas separadas por comas, ej: 09:00, 18:30)', 'reminders', 'text', (g.reminders || []).join(', '), 'maxlength="200"') +
     '<p class="eyebrow">Completá solo lo que corresponda al tipo elegido</p>' +
-    field('Unidad (ej: ml, min, pasos)', 'unit', 'text', g.unit || '', 'maxlength="20"') +
+    field('Unidad (ej: ml, min, pasos, clientes)', 'unit', 'text', g.unit || '', 'maxlength="20"') +
     field('Meta (cantidad o duración)', 'target', 'number', g.target ?? '', 'min="0" step="1" inputmode="numeric"') +
     field('Meta progresiva: valor inicial', 'progFrom', 'number', g.progressive?.from ?? '', 'min="0" step="1" inputmode="numeric"') +
     field('Meta progresiva: valor final', 'progTo', 'number', g.progressive?.to ?? '', 'min="0" step="1" inputmode="numeric"') +
     field('Meta progresiva: en cuántas semanas', 'progWeeks', 'number', g.progressive?.weeks ?? '', 'min="1" step="1" inputmode="numeric"') +
-    field('Sub-pasos separados por comas', 'subchecks', 'text', (g.subchecks || []).map(s => s.label).join(', '), 'maxlength="300" placeholder="Horas de sueño, Ánimo, Estrés"') +
+    '<label>Sub-pasos, uno por línea (opcional: "Etiqueta | 09:00,15:00" para ponerle recordatorios a ese paso)<textarea name="subchecks" maxlength="600" rows="3" placeholder="Horas de sueño&#10;Ánimo | 22:00&#10;Estrés">' + esc(subchecksToLines(g.subchecks)) + '</textarea></label>' +
     selectField('Criterio para dar por cumplido', 'rule', RULE_OPTIONS, g.completionRule?.mode || 'all') +
     field('Mínimo de sub-pasos si el criterio es "mínimo"', 'ruleMin', 'number', g.completionRule?.min ?? '', 'min="1" step="1" inputmode="numeric"'),
     data => {
-      const subLabels = (data.get('subchecks') || '').split(',').map(s => s.trim()).filter(Boolean);
-      const prevSub = g.subchecks || [];
-      const subchecks = subLabels.map((label, i) => ({ id: prevSub[i]?.id || uid(), label }));
+      const subchecks = parseSubchecksLines(data.get('subchecks') || '', g.subchecks || []);
       const kind = data.get('kind');
+      const reminders = (data.get('reminders') || '').split(',').map(t => t.trim()).filter(t => TIME_RE.test(t));
       const patch = {
         name: data.get('name'), description: data.get('description'), icon: data.get('icon') || '🎯',
-        category: data.get('category'), nonNegotiable: data.get('nonneg') === 'on',
-        frequency: { type: data.get('freq') }, kind,
+        category: data.get('category'), nonNegotiable: data.get('nonneg') === 'on', carryOver: data.get('carryOver') === 'on',
+        frequency: { type: data.get('freq') }, kind, reminders,
         unit: data.get('unit') || '',
         target: data.get('target') ? Number(data.get('target')) : undefined,
         subchecks: kind === 'composite' ? subchecks : undefined,
@@ -258,16 +284,16 @@ function openText(goalId) {
 function openAmount(goalId) {
   const goal = state.goals.find(g => g.id === goalId);
   if (!goal) return;
-  const entries = entriesOf(goal, new Date());
-  const current = entries.reduce((s, e) => s + (Number(e.amount) || 0), 0);
-  const target = resolveTarget(goal, new Date());
+  const progress = progressFor(goal, new Date());
+  const quantityUnit = !goal.unit || ['ml', 'min', 'pasos'].includes(goal.unit) ? null : goal.unit;
   if (!pickedSubtype || !(goal.subtypes || []).some(s => s.id === pickedSubtype)) pickedSubtype = goal.subtypes?.[0]?.id || null;
-  const quick = goal.unit === 'ml' ? [100, 250, 500, 1000] : goal.unit === 'min' ? [1, 5, 10, 15] : goal.unit === 'pasos' ? [500, 1000, 2000] : [];
+  const quick = goal.unit === 'ml' ? [100, 250, 500, 1000] : goal.unit === 'min' ? [1, 5, 10, 15] : goal.unit === 'pasos' ? [500, 1000, 2000] : quantityUnit ? [1] : [];
   open(goal.icon + ' ' + goal.name,
     field('Cantidad a sumar', 'amount', 'number', '', 'min="0" step="1" required inputmode="numeric"') + note(''),
     data => change({ type: 'addAmount', goalId, amount: data.get('amount'), subtype: pickedSubtype, note: data.get('note') }, 'Sumado'),
     undefined,
-    '<p>Hoy llevás <strong>' + current + (goal.unit ? ' ' + goal.unit : '') + '</strong>' + (target ? ' de ' + target + (goal.unit ? ' ' + goal.unit : '') : '') + '.</p>' +
+    '<p>' + (progress.carry?.pending ? '⏳ Incluye lo pendiente de ' + PERIOD_PAST_LABEL[goal.frequency.type] + ' (meta duplicada). ' : '') +
+    'Llevás <strong>' + progress.current + (goal.unit ? ' ' + goal.unit : '') + '</strong>' + (progress.target ? ' de ' + progress.target + (goal.unit ? ' ' + goal.unit : '') : '') + '.</p>' +
     (goal.subtypes ? '<div class="switch" id="subtype-switch">' + goal.subtypes.map(s => '<button type="button" data-action="pick-subtype" data-value="' + s.id + '" aria-pressed="' + (s.id === pickedSubtype) + '">' + esc(s.label) + '</button>').join('') + '</div>' : '') +
     (quick.length ? '<div class="grid-quick">' + quick.map(v => button('+' + v, 'quick-amount', 'ghost', goal.id + '|' + v)).join('') + '</div>' : ''));
 }
@@ -298,7 +324,7 @@ function dayDetail(dateKey) {
   if (!daily.length) return '<p class="empty">Todavía no hay objetivos diarios.</p>';
   return daily.map(g => {
     const entries = state.entries.filter(e => e.goalId === g.id && !e.deleted && e.period === dateKey);
-    const progress = computeProgress(g, entries, date);
+    const progress = progressFor(g, date);
     const status = progress.done ? '✓ cumplido' : progress.partial ? progress.current + '/' + progress.target : 'No registrado';
     return '<div class="row"><div><h3>' + g.icon + ' ' + esc(g.name) + '</h3><p>' + status + (entries[0]?.note ? ' · ' + esc(entries[0].note) : '') + '</p></div>' +
       (entries.length ? button('Eliminar', 'delete-entry', 'danger', entries[0].id) : '') + '</div>';
@@ -310,15 +336,14 @@ function ratioLastNDays(goal, n) {
   let doneCount = 0;
   for (let i = 0; i < n; i++) {
     const date = addDays(new Date(), -i);
-    const entries = state.entries.filter(e => e.goalId === goal.id && !e.deleted && e.period === dayKey(date));
-    if (computeProgress(goal, entries, date).done) doneCount++;
+    if (progressFor(goal, date).done) doneCount++;
   }
   return pct(doneCount, n);
 }
 function renderStats() {
   const today = new Date();
   const daily = activeGoals('daily');
-  const todayProgress = daily.map(g => computeProgress(g, entriesOf(g, today), today));
+  const todayProgress = daily.map(g => progressFor(g, today));
   const todayRatio = pct(todayProgress.filter(p => p.done).length, daily.length || 1);
   const generalStreak = daily.length ? Math.min(...daily.map(g => computeStreak(g, state.entries, today))) : 0;
   const byCategory = {};
@@ -349,6 +374,9 @@ function settingsModal() {
     '<div class="switch">' + [['system', 'Automático'], ['light', 'Claro'], ['dark', 'Oscuro']].map(([v, l]) =>
       '<button type="button" data-action="set-theme" data-value="' + v + '" aria-pressed="' + (s.theme === v) + '">' + l + '</button>').join('') + '</div>',
     null, undefined,
+    '<div class="actions backup"><h3>Recordatorios</h3>' +
+    '<p><small>Avisan mientras tengas Metas abierta o recién usada. En iPhone no son confiables con la app totalmente cerrada.</small></p>' +
+    '<div class="actions">' + button(s.remindersEnabled ? 'Desactivar recordatorios' : 'Activar recordatorios', 'toggle-reminders') + '</div></div>' +
     '<div class="actions backup"><h3>Copia de seguridad automática</h3>' +
     (hasBackup
       ? '<p>Respaldo activo. Código: <strong>' + s.backupId + '</strong></p>' +
@@ -405,15 +433,51 @@ function applyTheme() {
   document.documentElement.dataset.theme = state.settings.theme === 'system' ? '' : state.settings.theme;
 }
 
+// ---------- recordatorios locales (solo funcionan con la app abierta o recién usada) ----------
+const firedReminders = new Set();
+function checkReminders() {
+  if (!state.settings.remindersEnabled || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const now = new Date();
+  const hhmm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+  const todayKey = dayKey(now);
+  const fire = (key, title, body) => {
+    const fireKey = key + '|' + todayKey + '|' + hhmm;
+    if (firedReminders.has(fireKey)) return;
+    firedReminders.add(fireKey);
+    navigator.serviceWorker?.ready.then(reg => reg.showNotification(title, { body, icon: './icon-192.png', tag: fireKey })).catch(() => {});
+  };
+  for (const goal of state.goals) {
+    if (!goal.active) continue;
+    const progress = progressFor(goal, now);
+    if (goal.kind === 'composite') {
+      const doneIds = progress.doneIds || new Set();
+      for (const s of goal.subchecks || []) {
+        if (doneIds.has(s.id)) continue;
+        if ((s.reminders || []).includes(hhmm)) fire(goal.id + '|' + s.id, goal.icon + ' ' + goal.name, s.label);
+      }
+    } else if (!progress.done && (goal.reminders || []).includes(hhmm)) {
+      fire(goal.id, goal.icon + ' ' + goal.name, goal.description || 'Todavía no lo registraste hoy.');
+    }
+  }
+}
+setInterval(checkReminders, 30000);
+
 // ---------- dispatch ----------
 function dispatch(action, value) {
   switch (action) {
     case 'start': return run(() => change({ type: 'seed' }, 'Listo, ¡empecemos!'));
     case 'new-goal': goalForm(null); break;
+    case 'add-missing-defaults': return run(() => change({ type: 'addMissingGoals', goals: defaultGoals(Date.now()) }, 'Objetivos agregados'));
     case 'edit-goal': goalForm(state.goals.find(g => g.id === value)); break;
     case 'archive-goal': return run(async () => { await change({ type: 'updateGoal', id: value, patch: { active: false } }); modal.close(); });
     case 'toggle-goal-active': { const g = state.goals.find(g => g.id === value); return run(() => change({ type: 'updateGoal', id: value, patch: { active: !g.active } })); }
     case 'toggle-simple-goal': return run(() => toggleSimple(value));
+    case 'dismiss-carryover': {
+      const goal = state.goals.find(g => g.id === value);
+      const carry = goal && carryOverStatus(goal, state.entries, state.dismissals, new Date());
+      if (!carry?.pending) break;
+      return run(() => change({ type: 'dismissCarryOver', goalId: value, period: carry.missedPeriod }, 'Pendiente salteado'));
+    }
     case 'open-composite': openComposite(value); break;
     case 'open-text': openText(value); break;
     case 'open-amount': openAmount(value); break;
@@ -438,6 +502,15 @@ function dispatch(action, value) {
     case 'today': selected = dayKey(new Date()); cal = new Date(selected + 'T12:00'); renderCalendar(); break;
     case 'day': selected = value; renderCalendar(); break;
     case 'set-theme': return run(async () => { await change({ type: 'setSetting', key: 'theme', value }); applyTheme(); settingsModal(); });
+    case 'toggle-reminders': return run(async () => {
+      const next = !state.settings.remindersEnabled;
+      if (next && 'Notification' in window) {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') { notify('Necesitás permitir las notificaciones para activar los recordatorios.'); settingsModal(); return; }
+      }
+      await change({ type: 'setSetting', key: 'remindersEnabled', value: next });
+      settingsModal();
+    });
     case 'setup-backup': return run(async () => {
       const creds = backup.generateCredentials();
       await change({ type: 'setSetting', key: 'backupId', value: creds.id });

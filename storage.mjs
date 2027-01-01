@@ -19,9 +19,13 @@ export async function load() {
   const d = await db();
   return new Promise((resolve, reject) => {
     const req = d.transaction(STORE).objectStore(STORE).get(KEY);
-    req.onsuccess = () => resolve(req.result || emptyState());
+    req.onsuccess = () => resolve(migrate(req.result));
     req.onerror = () => reject(req.error);
   });
+}
+function migrate(state) {
+  if (!state) return emptyState();
+  return { ...emptyState(), ...state, settings: { ...emptyState().settings, ...state.settings } };
 }
 export async function save(state) {
   const d = await db();
@@ -35,7 +39,7 @@ export async function save(state) {
 }
 
 export function emptyState() {
-  return { profile: null, goals: [], entries: [], settings: { theme: 'system', autoBackup: false, backupKey: null, lastBackupAt: null } };
+  return { profile: null, goals: [], entries: [], dismissals: [], settings: { theme: 'system', autoBackup: false, backupKey: null, lastBackupAt: null, remindersEnabled: false } };
 }
 
 const clean = (value, max = 200) => typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -111,6 +115,21 @@ export function commit(state, action) {
     }
     case 'updateGoal':
       return { ...state, goals: goals.map(g => g.id === action.id ? { ...g, ...action.patch } : g) };
+
+    case 'addMissingGoals': {
+      const existingNames = new Set(goals.map(g => g.name.trim().toLowerCase()));
+      const toAdd = (action.goals || []).filter(g => !existingNames.has(g.name.trim().toLowerCase()));
+      if (!toAdd.length) return state;
+      let order = goals.length ? Math.max(...goals.map(g => g.order ?? 0)) + 1 : 0;
+      const added = toAdd.map(g => ({ ...g, id: uid(), order: order++, active: true, createdAt: time }));
+      return { ...state, goals: [...goals, ...added] };
+    }
+
+    case 'dismissCarryOver': {
+      const dismissals = state.dismissals || [];
+      if (dismissals.some(d => d.goalId === action.goalId && d.period === action.period)) return state;
+      return { ...state, dismissals: [...dismissals, { goalId: action.goalId, period: action.period }] };
+    }
 
     case 'setSetting':
       return { ...state, settings: { ...state.settings, [action.key]: action.value } };

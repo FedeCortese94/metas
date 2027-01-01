@@ -40,11 +40,11 @@ export function periodStart(frequencyType, date = new Date()) {
 
 export const CATEGORY_COLORS = {
   familia: '#d67a3e', pareja: '#b5558f', salud: '#2f8f6b', crecimiento: '#4a7fc4',
-  educacion: '#8a6fd1', relaciones: '#c98f3e', otra: '#6b7a6b',
+  educacion: '#8a6fd1', relaciones: '#c98f3e', negocios: '#3e7ea6', otra: '#6b7a6b',
 };
 export const CATEGORY_LABELS = {
   familia: 'Familia', pareja: 'Pareja', salud: 'Salud', crecimiento: 'Crecimiento personal',
-  educacion: 'Educación', relaciones: 'Relaciones personales', otra: 'Otra',
+  educacion: 'Educación', relaciones: 'Relaciones personales', negocios: 'Negocios', otra: 'Otra',
 };
 
 function uid() {
@@ -94,6 +94,26 @@ export function goalEntriesFor(goal, allEntries, periodKeyValue) {
   return allEntries.filter(e => e.goalId === goal.id && !e.deleted && e.period === periodKeyValue);
 }
 
+export function previousPeriodDate(frequencyType, date = new Date()) {
+  if (frequencyType === 'weekly') return addDays(date, -7);
+  if (frequencyType === 'monthly') return new Date(date.getFullYear(), date.getMonth() - 1, 1);
+  if (frequencyType === 'yearly') return new Date(date.getFullYear() - 1, 0, 1);
+  return addDays(date, -1);
+}
+
+// --- Si el objetivo no se cumplió en el período anterior, queda "pendiente" en este:
+// exige el doble (cuando tiene cantidad) o saltearlo a mano para liberarlo. ---
+export function carryOverStatus(goal, allEntries, dismissals, date = new Date()) {
+  if (!goal.carryOver) return { pending: false };
+  if (goal.createdAt >= periodStart(goal.frequency.type, date).getTime()) return { pending: false };
+  const prevDate = previousPeriodDate(goal.frequency.type, date);
+  const prevKey = periodKey(goal.frequency.type, prevDate);
+  const prevEntries = goalEntriesFor(goal, allEntries, prevKey);
+  if (computeProgress(goal, prevEntries, prevDate).done) return { pending: false };
+  if ((dismissals || []).some(d => d.goalId === goal.id && d.period === prevKey)) return { pending: false };
+  return { pending: true, missedPeriod: prevKey };
+}
+
 // --- Racha: días/semanas/meses consecutivos cumplidos hasta hoy, sin romperla por el período actual todavía en curso ---
 export function computeStreak(goal, allEntries, today = new Date()) {
   let streak = 0;
@@ -141,7 +161,46 @@ export function defaultGoals(now = Date.now()) {
       completionRule: { mode: 'all' }, frequency: { type: 'daily' } },
     { ...base, id: uid(), order: next(), name: 'Escribirle a un amigo', description: 'Elegí a quién y contanos el nombre.',
       icon: '✉️', category: 'relaciones', nonNegotiable: false, kind: 'text', frequency: { type: 'daily' } },
+    { ...base, id: uid(), order: next(), name: 'Levantarme durante el trabajo', description: 'Dos levantadas durante la jornada laboral.',
+      icon: '🧍', category: 'salud', nonNegotiable: true, kind: 'composite', frequency: { type: 'daily' },
+      subchecks: [{ id: uid(), label: 'Primera levantada', reminders: ['11:00'] }, { id: uid(), label: 'Segunda levantada', reminders: ['15:30'] }],
+      completionRule: { mode: 'all' } },
+    { ...base, id: uid(), order: next(), name: 'Un ratito de sol', description: 'Si el día lo permite.',
+      icon: '☀️', category: 'salud', nonNegotiable: true, kind: 'simple', frequency: { type: 'daily' } },
+
     { ...base, id: uid(), order: next(), name: 'Hacer algo por Paulina sin que lo pida', description: 'Un gesto voluntario que le facilite la semana.',
       icon: '✨', category: 'pareja', nonNegotiable: false, kind: 'text', frequency: { type: 'weekly' } },
+    { ...base, id: uid(), order: next(), name: 'Ejercicio', description: 'Cuatro sesiones a la semana.',
+      icon: '🏋️', category: 'salud', nonNegotiable: false, kind: 'composite', frequency: { type: 'weekly' },
+      subchecks: [{ id: uid(), label: 'Sesión 1' }, { id: uid(), label: 'Sesión 2' }, { id: uid(), label: 'Sesión 3' }, { id: uid(), label: 'Sesión 4' }],
+      completionRule: { mode: 'all' } },
+    { ...base, id: uid(), order: next(), name: 'Escribirle a 3 clientes nuevos', description: 'Sumá uno por cada cliente nuevo contactado (anotá el nombre en la nota).',
+      icon: '🤝', category: 'negocios', nonNegotiable: false, kind: 'amount', unit: 'clientes', target: 3, frequency: { type: 'weekly' } },
+
+    { ...base, id: uid(), order: next(), name: 'Invertir para Julia', description: '',
+      icon: '💰', category: 'familia', nonNegotiable: false, kind: 'simple', frequency: { type: 'monthly' } },
+    { ...base, id: uid(), order: next(), name: 'Salir a comer con Paulina', description: '',
+      icon: '🍽️', category: 'pareja', nonNegotiable: false, kind: 'simple', frequency: { type: 'monthly' } },
+
+    { ...base, id: uid(), order: next(), name: 'Operarme de la rodilla', description: '',
+      icon: '🦵', category: 'salud', nonNegotiable: false, kind: 'simple', frequency: { type: 'yearly' } },
+    { ...base, id: uid(), order: next(), name: 'Viajar a Argentina', description: '',
+      icon: '✈️', category: 'familia', nonNegotiable: false, kind: 'simple', frequency: { type: 'yearly' } },
+    { ...base, id: uid(), order: next(), name: 'Bautismo de Julia', description: '',
+      icon: '⛪', category: 'familia', nonNegotiable: false, kind: 'simple', frequency: { type: 'yearly' } },
+    { ...base, id: uid(), order: next(), name: 'Tatuarme', description: '',
+      icon: '🎨', category: 'otra', nonNegotiable: false, kind: 'simple', frequency: { type: 'yearly' } },
+    { ...base, id: uid(), order: next(), name: 'Nuevo gran objetivo: casa o hipoteca', description: '',
+      icon: '🏠', category: 'otra', nonNegotiable: false, kind: 'simple', frequency: { type: 'yearly' } },
+    { ...base, id: uid(), order: next(), name: 'Desarrollos B2B', description: '',
+      icon: '💼', category: 'negocios', nonNegotiable: false, kind: 'simple', frequency: { type: 'yearly' } },
+    { ...base, id: uid(), order: next(), name: 'Nuevo ERP para Argentina', description: '',
+      icon: '🖥️', category: 'negocios', nonNegotiable: false, kind: 'simple', frequency: { type: 'yearly' } },
+    { ...base, id: uid(), order: next(), name: 'Nuevos productos — Hostelería', description: '',
+      icon: '🍴', category: 'negocios', nonNegotiable: false, kind: 'simple', frequency: { type: 'yearly' } },
+    { ...base, id: uid(), order: next(), name: 'Nuevos productos — TPV', description: '',
+      icon: '💳', category: 'negocios', nonNegotiable: false, kind: 'simple', frequency: { type: 'yearly' } },
+    { ...base, id: uid(), order: next(), name: 'Un buen viaje de vacaciones', description: '',
+      icon: '🏖️', category: 'pareja', nonNegotiable: false, kind: 'simple', frequency: { type: 'yearly' } },
   ];
 }
