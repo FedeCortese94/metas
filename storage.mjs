@@ -174,6 +174,15 @@ export function commit(state, action) {
       };
     }
 
+    case 'reorderGoals': {
+      const groupGoals = goals.filter(g => g.frequency.type === action.period).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+      const orderValues = groupGoals.map(g => g.order ?? 0).sort((a, b) => a - b);
+      const idToOrder = new Map();
+      (action.orderedIds || []).forEach((id, i) => { if (i < orderValues.length) idToOrder.set(id, orderValues[i]); });
+      if (!idToOrder.size) return state;
+      return { ...state, goals: goals.map(g => idToOrder.has(g.id) ? { ...g, order: idToOrder.get(g.id) } : g) };
+    }
+
     case 'addMissingGoals': {
       const existingNames = new Set(goals.map(g => g.name.trim().toLowerCase()));
       const toAdd = (action.goals || []).filter(g => !existingNames.has(g.name.trim().toLowerCase()));

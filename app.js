@@ -246,11 +246,13 @@ function renderGoalsPage() {
     groups.map(([type, label]) => {
       const goals = state.goals.filter(g => g.frequency.type === type).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
       const tasks = (state.tasks || []).filter(t => t.period === type).sort((a, b) => (a.done === b.done ? a.createdAt - b.createdAt : a.done ? 1 : -1));
-      return '<section class="card"><h2>' + label + '</h2>' + goals.map(goalAdminRow).join('') +
+      return '<section class="card" data-group="' + type + '"><h2>' + label + '</h2>' +
+        (goals.length ? '<p class="eyebrow">Arrastrá ⠿ para reordenar</p>' : '') + goals.map(goalAdminRow).join('') +
         (goals.length && tasks.length ? '<h3 style="margin-top:14px">Tareas</h3>' : tasks.length ? '<h3>Tareas</h3>' : '') +
         tasks.map(taskRow).join('') +
         '<div class="actions">' + button('+ Tarea', 'new-task', 'ghost', type) + '</div></section>';
     }).join('');
+  wireDragHandles();
 }
 function taskRow(task) {
   return '<div class="row"><div><h3' + (task.done ? ' style="opacity:.55;text-decoration:line-through"' : '') + '>' + esc(task.text) + '</h3>' +
@@ -269,8 +271,9 @@ function taskForm(period) {
 }
 function goalAdminRow(goal) {
   const color = CATEGORY_COLORS[goal.category] || CATEGORY_COLORS.otra;
-  return '<div class="row"><div><h3><span class="category-dot" style="background:' + color + '"></span>' + goal.icon + ' ' + esc(goal.name) + (goal.active ? '' : ' (archivado)') + '</h3>' +
-    '<p>' + CATEGORY_LABELS[goal.category] + ' · ' + kindLabel(goal) + '</p></div>' +
+  return '<div class="row" data-goal-id="' + goal.id + '">' +
+    '<div class="draggable"><span class="drag-handle" aria-hidden="true">⠿</span><div><h3><span class="category-dot" style="background:' + color + '"></span>' + goal.icon + ' ' + esc(goal.name) + (goal.active ? '' : ' (archivado)') + '</h3>' +
+    '<p>' + CATEGORY_LABELS[goal.category] + ' · ' + kindLabel(goal) + '</p></div></div>' +
     '<div class="actions">' + button('Editar', 'edit-goal', 'ghost', goal.id) + button(goal.active ? 'Archivar' : 'Reactivar', 'toggle-goal-active', 'ghost', goal.id) +
     button('Eliminar', 'delete-goal', 'danger', goal.id) + '</div></div>';
 }
@@ -283,6 +286,43 @@ function kindLabel(goal) {
   if (goal.kind === 'text') return 'Registro con texto obligatorio';
   if (goal.kind === 'mood') return 'Semáforo de ánimo';
   return goal.kind;
+}
+let dragState = null;
+function wireDragHandles() {
+  root.querySelectorAll('.drag-handle').forEach(handle => handle.addEventListener('pointerdown', onDragStart));
+}
+function onDragStart(e) {
+  const row = e.currentTarget.closest('.row');
+  const rows = [...row.parentElement.querySelectorAll(':scope > .row[data-goal-id]')];
+  dragState = { row, rows };
+  row.classList.add('dragging');
+  document.addEventListener('pointermove', onDragMove);
+  document.addEventListener('pointerup', onDragEnd, { once: true });
+  e.preventDefault();
+}
+function onDragMove(e) {
+  if (!dragState) return;
+  const { row, rows } = dragState;
+  const y = e.clientY;
+  for (const other of rows) {
+    if (other === row) continue;
+    const rect = other.getBoundingClientRect();
+    const mid = rect.top + rect.height / 2;
+    const pos = row.compareDocumentPosition(other);
+    if (y < mid && (pos & Node.DOCUMENT_POSITION_FOLLOWING)) { other.parentElement.insertBefore(row, other); break; }
+    if (y > mid && (pos & Node.DOCUMENT_POSITION_PRECEDING)) { other.parentElement.insertBefore(row, other.nextSibling); break; }
+  }
+}
+function onDragEnd() {
+  if (!dragState) return;
+  const { row } = dragState;
+  const container = row.parentElement;
+  row.classList.remove('dragging');
+  document.removeEventListener('pointermove', onDragMove);
+  const period = container.dataset.group;
+  const orderedIds = [...container.querySelectorAll(':scope > .row[data-goal-id]')].map(r => r.dataset.goalId);
+  dragState = null;
+  run(() => change({ type: 'reorderGoals', period, orderedIds }));
 }
 const KIND_OPTIONS = [
   ['simple', 'Confirmación simple (sí / no)'],
@@ -472,6 +512,33 @@ function ratioLastNDays(goal, n) {
   }
   return pct(doneCount, n);
 }
+function moodStatsFor(goal, days) {
+  const counts = {};
+  MOOD_OPTIONS.forEach(m => counts[m.id] = 0);
+  let total = 0, sum = 0;
+  for (let i = 0; i < days; i++) {
+    const date = addDays(new Date(), -i);
+    const entries = state.entries.filter(e => e.goalId === goal.id && !e.deleted && e.period === periodKey(goal.frequency.type, date));
+    const mood = computeProgress(goal, entries, date).mood;
+    if (!mood) continue;
+    counts[mood] = (counts[mood] || 0) + 1;
+    total++;
+    sum += MOOD_OPTIONS.findIndex(m => m.id === mood) + 1;
+  }
+  return { counts, total, avg: total ? sum / total : 0 };
+}
+function moodStatsCard(goal) {
+  const stats = moodStatsFor(goal, 30);
+  if (!stats.total) return '<section class="card"><h2>' + goal.icon + ' ' + esc(goal.name) + '</h2><p class="empty">Todavía no hay registros.</p></section>';
+  const avgOpt = MOOD_OPTIONS[Math.min(MOOD_OPTIONS.length - 1, Math.max(0, Math.round(stats.avg) - 1))];
+  return '<section class="card"><h2>' + goal.icon + ' ' + esc(goal.name) + '</h2>' +
+    '<div class="moodbar">' + MOOD_OPTIONS.map(m => {
+      const p = Math.round((stats.counts[m.id] / stats.total) * 100);
+      return p ? '<span style="width:' + p + '%;background:' + m.color + '"></span>' : '';
+    }).join('') + '</div>' +
+    '<div class="chips">' + MOOD_OPTIONS.map(m => '<span class="chip" style="background:' + m.color + '26;color:' + m.color + '">' + m.label + ' ' + Math.round((stats.counts[m.id] / stats.total) * 100) + '%</span>').join('') + '</div>' +
+    '<p style="margin-top:10px">Promedio de los últimos 30 días: <strong style="color:' + avgOpt.color + '">' + stats.avg.toFixed(1) + ' / 4 · ' + avgOpt.label + '</strong></p></section>';
+}
 function renderStats() {
   const today = new Date();
   const daily = activeGoals('daily');
@@ -483,9 +550,11 @@ function renderStats() {
     byCategory[g.category] ??= [];
     byCategory[g.category].push(ratioLastNDays(g, 30));
   }
+  const moodGoals = state.goals.filter(g => g.active && g.kind === 'mood');
   root.innerHTML = '<div class="intro"><h1>Estadísticas</h1></div>' +
     '<section class="card"><div class="statbar"><div class="row2"><span>Cumplimiento de hoy</span><strong>' + todayRatio + '%</strong></div><div class="bar"><span style="width:' + todayRatio + '%"></span></div>' +
     '<div class="row2"><span>Racha general</span><strong>' + generalStreak + (generalStreak === 1 ? ' día' : ' días') + '</strong></div></div></section>' +
+    moodGoals.map(moodStatsCard).join('') +
     '<section class="card"><h2>Por categoría (últimos 30 días)</h2>' + Object.entries(byCategory).map(([cat, vals]) => {
       const avg = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
       return '<div class="statbar"><div class="row2"><span>' + CATEGORY_LABELS[cat] + '</span><strong>' + avg + '%</strong></div><div class="bar"><span style="width:' + avg + '%;background:' + CATEGORY_COLORS[cat] + '"></span></div></div>';
