@@ -219,14 +219,18 @@ function goalRow(goal, progress, date) {
     ? '<div class="subchecks mood">' + MOOD_OPTIONS.map(m =>
         '<button type="button" class="mooddot" style="background:' + m.color + '" data-action="set-mood" data-value="' + goal.id + '|' + m.id + '" aria-pressed="' + (progress.mood === m.id) + '" aria-label="' + esc(m.label) + '"></button>').join('') + '</div>'
     : '';
+  const goalNote = (state.notes || []).find(n => n.goalId === goal.id && n.period === periodKey(goal.frequency.type, date));
+  const chips = [];
+  if (progress.carry?.pending) chips.push('<span class="chip streak">⏳ pendiente de ' + PERIOD_PAST_LABEL[goal.frequency.type] + '</span>' + button('Saltear', 'dismiss-carryover', 'ghost small', goal.id));
+  if (progress.current > 0) chips.push(button('↺ Deshacer', 'undo-period', 'ghost small', goal.id));
+  chips.push(button(goalNote ? '📝 Editar nota' : '📝 Nota', 'open-note', 'ghost small', goal.id));
   return '<div class="goal' + (progress.done ? ' done' : '') + '">' +
     checkHtml +
     '<div class="body"><strong><span class="category-dot" style="background:' + color + '"></span>' + (goal.nonNegotiable ? '<span class="nonneg">★</span>' : '') + goal.icon + ' ' + esc(goal.name) + '</strong>' +
     (sub ? '<small>' + esc(sub) + '</small>' : '') +
+    (goalNote ? '<small class="goalnote">📝 ' + esc(goalNote.text) + '</small>' : '') +
     subdots +
-    (progress.carry?.pending ? '<div class="chips"><span class="chip streak">⏳ pendiente de ' + PERIOD_PAST_LABEL[goal.frequency.type] + '</span>' +
-      button('Saltear', 'dismiss-carryover', 'ghost small', goal.id) + '</div>' : '') +
-    (progress.current > 0 ? '<div class="chips">' + button('↺ Deshacer', 'undo-period', 'ghost small', goal.id) + '</div>' : '') +
+    '<div class="chips">' + chips.join('') + '</div>' +
     '</div></div>';
 }
 
@@ -241,9 +245,27 @@ function renderGoalsPage() {
     (archivedCount ? button('Eliminar definitivamente ' + archivedCount + ' archivado' + (archivedCount === 1 ? '' : 's'), 'purge-archived', 'danger') : '') + '</div>' +
     groups.map(([type, label]) => {
       const goals = state.goals.filter(g => g.frequency.type === type).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-      if (!goals.length) return '';
-      return '<section class="card"><h2>' + label + '</h2>' + goals.map(goalAdminRow).join('') + '</section>';
+      const tasks = (state.tasks || []).filter(t => t.period === type).sort((a, b) => (a.done === b.done ? a.createdAt - b.createdAt : a.done ? 1 : -1));
+      return '<section class="card"><h2>' + label + '</h2>' + goals.map(goalAdminRow).join('') +
+        (goals.length && tasks.length ? '<h3 style="margin-top:14px">Tareas</h3>' : tasks.length ? '<h3>Tareas</h3>' : '') +
+        tasks.map(taskRow).join('') +
+        '<div class="actions">' + button('+ Tarea', 'new-task', 'ghost', type) + '</div></section>';
     }).join('');
+}
+function taskRow(task) {
+  return '<div class="row"><div><h3' + (task.done ? ' style="opacity:.55;text-decoration:line-through"' : '') + '>' + esc(task.text) + '</h3>' +
+    (task.reminders?.length ? '<p>⏰ ' + task.reminders.join(', ') + '</p>' : '') + '</div>' +
+    '<div class="actions">' + button(task.done ? 'Desmarcar' : 'Hecho', 'toggle-task', task.done ? 'ghost' : 'primary', task.id) +
+    button('Eliminar', 'delete-task', 'danger', task.id) + '</div></div>';
+}
+function taskForm(period) {
+  open('Nueva tarea',
+    field('Tarea', 'text', 'text', '', 'required maxlength="120"') +
+    field('Recordatorio (opcional)', 'reminder', 'time', '', ''),
+    data => {
+      const reminder = data.get('reminder');
+      return change({ type: 'addTask', text: data.get('text'), period, reminders: reminder ? [reminder] : [] }, 'Tarea agregada');
+    });
 }
 function goalAdminRow(goal) {
   const color = CATEGORY_COLORS[goal.category] || CATEGORY_COLORS.otra;
@@ -355,6 +377,17 @@ function openAmount(goalId) {
     'Llevás <strong>' + progress.current + (goal.unit ? ' ' + goal.unit : '') + '</strong>' + (progress.target ? ' de ' + progress.target + (goal.unit ? ' ' + goal.unit : '') : '') + '.</p>' +
     (goal.subtypes ? '<div class="switch" id="subtype-switch">' + goal.subtypes.map(s => '<button type="button" data-action="pick-subtype" data-value="' + s.id + '" aria-pressed="' + (s.id === pickedSubtype) + '">' + esc(s.label) + '</button>').join('') + '</div>' : '') +
     (quick.length ? '<div class="grid-quick">' + quick.map(v => button('+' + v, 'quick-amount', 'ghost', goal.id + '|' + v)).join('') + '</div>' : ''));
+}
+
+function openNote(goalId) {
+  const goal = state.goals.find(g => g.id === goalId);
+  if (!goal) return;
+  const period = periodKey(goal.frequency.type, activeDate);
+  const existing = (state.notes || []).find(n => n.goalId === goalId && n.period === period);
+  open(goal.icon + ' ' + goal.name,
+    '<p class="eyebrow">Esta nota no marca el objetivo como cumplido</p>' +
+    '<label>Nota<textarea name="text" maxlength="500" rows="4">' + esc(existing?.text || '') + '</textarea></label>',
+    data => change({ type: 'setNote', goalId, text: data.get('text'), time: activeDate.getTime() }, 'Nota guardada'));
 }
 
 // ---------- calendario ----------
@@ -559,6 +592,10 @@ function checkReminders() {
       fire(goal.id, goal.icon + ' ' + goal.name, goal.description || 'Todavía no lo registraste hoy.');
     }
   }
+  for (const task of state.tasks || []) {
+    if (task.done) continue;
+    if ((task.reminders || []).includes(hhmm)) fire('task-' + task.id, '📝 Tarea', task.text);
+  }
 }
 setInterval(checkReminders, 30000);
 
@@ -579,6 +616,12 @@ function dispatch(action, value) {
       }
       break;
     }
+    case 'new-task': taskForm(value); break;
+    case 'toggle-task': return run(() => change({ type: 'toggleTask', id: value }));
+    case 'delete-task': {
+      if (confirm('¿Eliminar esta tarea?')) return run(() => change({ type: 'deleteTask', id: value }, 'Tarea eliminada'));
+      break;
+    }
     case 'purge-archived': {
       const count = state.goals.filter(g => !g.active).length;
       if (!count) break;
@@ -595,6 +638,7 @@ function dispatch(action, value) {
       return run(() => change({ type: 'dismissCarryOver', goalId: value, period: carry.missedPeriod }, 'Pendiente salteado'));
     }
     case 'undo-period': return run(() => change({ type: 'undoPeriod', goalId: value, time: activeDate.getTime() }, 'Deshecho'));
+    case 'open-note': openNote(value); break;
     case 'open-text': openText(value); break;
     case 'open-amount': openAmount(value); break;
     case 'pick-subtype': {

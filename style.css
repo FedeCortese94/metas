@@ -48,6 +48,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .goal .body small{display:block;margin-top:0;font-size:.78rem;overflow-wrap:anywhere}
 .goal.done .body strong{opacity:.55;text-decoration:line-through}
 .goal .nonneg{color:var(--gold);margin-right:4px}
+.goalnote{font-style:italic}
 .subchecks{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
 .subchecks button{padding:4px 9px;min-height:28px;font-size:.74rem}
 .subchecks button[aria-pressed=true]{background:var(--accent);color:#fff}

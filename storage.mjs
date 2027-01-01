@@ -45,11 +45,12 @@ export async function save(state) {
 }
 
 export function emptyState() {
-  return { profile: null, goals: [], entries: [], dismissals: [], settings: { theme: 'system', autoBackup: false, backupKey: null, lastBackupAt: null, remindersEnabled: false } };
+  return { profile: null, goals: [], entries: [], dismissals: [], notes: [], tasks: [], settings: { theme: 'system', autoBackup: false, backupKey: null, lastBackupAt: null, remindersEnabled: false } };
 }
 
 const clean = (value, max = 200) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const num = value => Number.isFinite(Number(value)) ? Number(value) : 0;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 function findOpenEntry(state, goalId, period) {
   return state.entries.find(e => e.goalId === goalId && e.period === period && !e.deleted);
@@ -104,6 +105,18 @@ export function commit(state, action) {
       const ids = new Set(entries.filter(e => e.goalId === goal.id && e.period === period && !e.deleted).map(e => e.id));
       if (!ids.size) return state;
       return { ...state, entries: entries.map(e => ids.has(e.id) ? { ...e, deleted: true } : e) };
+    }
+
+    case 'setNote': {
+      const goal = goals.find(g => g.id === action.goalId);
+      if (!goal) return state;
+      const period = periodKey(goal.frequency.type, new Date(time));
+      const notes = state.notes || [];
+      const existing = notes.find(n => n.goalId === goal.id && n.period === period);
+      const text = clean(action.text, 500);
+      if (!text) return existing ? { ...state, notes: notes.filter(n => n.id !== existing.id) } : state;
+      if (existing) return { ...state, notes: notes.map(n => n.id === existing.id ? { ...n, text, time } : n) };
+      return { ...state, notes: [...notes, { id: uid(), goalId: goal.id, period, text, time }] };
     }
 
     case 'toggleSubcheck': {
@@ -174,6 +187,22 @@ export function commit(state, action) {
       const dismissals = state.dismissals || [];
       if (dismissals.some(d => d.goalId === action.goalId && d.period === action.period)) return state;
       return { ...state, dismissals: [...dismissals, { goalId: action.goalId, period: action.period }] };
+    }
+
+    case 'addTask': {
+      const text = clean(action.text, 120);
+      if (!text) return state;
+      const reminders = (action.reminders || []).filter(t => TIME_RE.test(t));
+      const tasks = state.tasks || [];
+      return { ...state, tasks: [...tasks, { id: uid(), text, period: action.period, reminders, done: false, doneAt: null, createdAt: time }] };
+    }
+    case 'toggleTask': {
+      const tasks = state.tasks || [];
+      return { ...state, tasks: tasks.map(t => t.id === action.id ? { ...t, done: !t.done, doneAt: !t.done ? time : null } : t) };
+    }
+    case 'deleteTask': {
+      const tasks = state.tasks || [];
+      return { ...state, tasks: tasks.filter(t => t.id !== action.id) };
     }
 
     case 'setSetting':
