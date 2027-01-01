@@ -85,7 +85,6 @@ textarea{resize:vertical}
 .error{color:var(--danger)}
 #toast{position:fixed;z-index:3;bottom:88px;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;background:var(--accent);color:#fff;padding:10px 16px;border-radius:12px;font-weight:600}
 .empty{padding:10px 0 0}
-.top-actions{display:flex;gap:6px;align-items:center}
 .actions.backup{border-top:1px solid var(--line);padding-top:16px;margin-top:20px}
 .actions.backup h3{margin:0 0 4px}
 .category-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}

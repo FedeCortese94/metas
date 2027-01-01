@@ -131,8 +131,6 @@ export function commit(state, action) {
 
     case 'updateEntry':
       return { ...state, entries: entries.map(e => e.id === action.id ? { ...e, ...action.patch, editedAt: time } : e) };
-    case 'deleteEntry':
-      return { ...state, entries: entries.map(e => e.id === action.id ? { ...e, deleted: true } : e) };
 
     case 'addGoal': {
       const order = goals.length ? Math.max(...goals.map(g => g.order ?? 0)) + 1 : 0;
@@ -140,6 +138,17 @@ export function commit(state, action) {
     }
     case 'updateGoal':
       return { ...state, goals: goals.map(g => g.id === action.id ? { ...g, ...action.patch } : g) };
+
+    case 'purgeArchivedGoals': {
+      const archivedIds = new Set(goals.filter(g => !g.active).map(g => g.id));
+      if (!archivedIds.size) return state;
+      return {
+        ...state,
+        goals: goals.filter(g => g.active),
+        entries: entries.filter(e => !archivedIds.has(e.goalId)),
+        dismissals: (state.dismissals || []).filter(d => !archivedIds.has(d.goalId)),
+      };
+    }
 
     case 'addMissingGoals': {
       const existingNames = new Set(goals.map(g => g.name.trim().toLowerCase()));

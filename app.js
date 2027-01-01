@@ -10,7 +10,6 @@ const root = document.querySelector('#root');
 const modal = document.querySelector('#modal');
 const content = document.querySelector('#modal-content');
 const tabs = document.querySelector('#tabs');
-const settingsBtn = document.querySelector('#settings');
 const toastEl = document.querySelector('#toast');
 
 let state = storage.emptyState();
@@ -91,6 +90,8 @@ function open(title, html, save, removeValue, extra = '') {
       (removeValue ? button('Archivar', 'archive-goal', 'danger', removeValue) : '') + '</div></form>' : html) + extra;
   modal.setAttribute('aria-labelledby', 'modal-title');
   if (!modal.open) modal.showModal();
+  const firstField = content.querySelector('form input:not([type=hidden]), form select, form textarea');
+  if (firstField) firstField.focus();
   if (!save) return;
   content.querySelector('form').onsubmit = async e => {
     e.preventDefault();
@@ -104,7 +105,6 @@ function open(title, html, save, removeValue, extra = '') {
 function render() {
   const hash = location.hash.slice(1);
   section = ['objetivos', 'calendario', 'estadisticas'].includes(hash) ? hash : 'inicio';
-  settingsBtn.hidden = false;
   tabs.hidden = !state.profile;
   for (const link of tabs.querySelectorAll('a')) {
     if (link.hash === '#' + section) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
@@ -234,9 +234,11 @@ function goalRow(goal, progress, date) {
 function renderGoalsPage() {
   const groups = [['daily', 'Diarios'], ['weekly', 'Semanales'], ['monthly', 'Mensuales'], ['yearly', 'Anuales']];
   const missing = defaultGoals(Date.now()).filter(d => !state.goals.some(g => g.name.trim().toLowerCase() === d.name.trim().toLowerCase()));
+  const archivedCount = state.goals.filter(g => !g.active).length;
   root.innerHTML = '<div class="intro"><h1>Objetivos</h1><p>Creá, editá o archivá tus objetivos. Los cambios no alteran lo ya registrado.</p></div>' +
-    '<div class="actions" style="margin-bottom:16px">' + button('Nuevo objetivo', 'new-goal', 'primary') +
-    (missing.length ? button('Agregar ' + missing.length + ' objetivos sugeridos nuevos', 'add-missing-defaults', 'ghost') : '') + '</div>' +
+    '<div class="actions" style="margin-bottom:16px">' + button('⚙ Ajustes', 'open-settings', 'ghost') + button('Nuevo objetivo', 'new-goal', 'primary') +
+    (missing.length ? button('Agregar ' + missing.length + ' objetivos sugeridos nuevos', 'add-missing-defaults', 'ghost') : '') +
+    (archivedCount ? button('Eliminar definitivamente ' + archivedCount + ' archivado' + (archivedCount === 1 ? '' : 's'), 'purge-archived', 'danger') : '') + '</div>' +
     groups.map(([type, label]) => {
       const goals = state.goals.filter(g => g.frequency.type === type).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
       if (!goals.length) return '';
@@ -421,16 +423,10 @@ function yearlyCalendarBody() {
     '<section class="card"><h2>Objetivos anuales</h2>' + periodDetail('yearly', yearKey(repDate), repDate) + '</section>';
 }
 function periodDetail(periodType, periodKeyValue, referenceDate) {
+  activeDate = referenceDate;
   const goals = activeGoals(periodType);
   if (!goals.length) return '<p class="empty">Todavía no hay objetivos ' + PERIOD_TYPE_NAMES[periodType] + '.</p>';
-  return goals.map(g => {
-    const entries = state.entries.filter(e => e.goalId === g.id && !e.deleted && e.period === periodKeyValue);
-    const progress = computeProgress(g, entries, referenceDate);
-    const status = progress.done ? '✓ cumplido' : progress.partial ? progress.current + '/' + progress.target : (g.kind === 'mood' ? 'Sin registrar' : 'No registrado');
-    const extra = g.kind === 'mood' && progress.mood ? ' · ' + (MOOD_OPTIONS.find(m => m.id === progress.mood)?.label || '') : '';
-    return '<div class="row"><div><h3>' + g.icon + ' ' + esc(g.name) + '</h3><p>' + status + extra + (entries[0]?.note ? ' · ' + esc(entries[0].note) : '') + '</p></div>' +
-      (entries.length ? button('Eliminar', 'delete-entry', 'danger', entries[0].id) : '') + '</div>';
-  }).join('');
+  return goals.map(g => goalRow(g, progressFor(g, referenceDate), referenceDate)).join('');
 }
 
 // ---------- estadísticas ----------
@@ -574,6 +570,14 @@ function dispatch(action, value) {
     case 'edit-goal': goalForm(state.goals.find(g => g.id === value)); break;
     case 'archive-goal': return run(async () => { await change({ type: 'updateGoal', id: value, patch: { active: false } }); modal.close(); });
     case 'toggle-goal-active': { const g = state.goals.find(g => g.id === value); return run(() => change({ type: 'updateGoal', id: value, patch: { active: !g.active } })); }
+    case 'purge-archived': {
+      const count = state.goals.filter(g => !g.active).length;
+      if (!count) break;
+      if (confirm('¿Eliminar definitivamente ' + count + ' objetivo' + (count === 1 ? '' : 's') + ' archivado' + (count === 1 ? '' : 's') + ' y todos sus registros? No se puede deshacer.')) {
+        return run(() => change({ type: 'purgeArchivedGoals' }, 'Eliminados definitivamente'));
+      }
+      break;
+    }
     case 'toggle-simple-goal': return run(() => toggleSimple(value));
     case 'dismiss-carryover': {
       const goal = state.goals.find(g => g.id === value);
@@ -600,10 +604,6 @@ function dispatch(action, value) {
     case 'set-mood': {
       const [goalId, mood] = value.split('|');
       return run(() => change({ type: 'setMood', goalId, mood, time: activeDate.getTime() }));
-    }
-    case 'delete-entry': {
-      if (confirm('¿Eliminar este registro?')) return run(async () => { await change({ type: 'deleteEntry', id: value }, 'Eliminado'); });
-      break;
     }
     case 'set-home-period': homePeriod = value; homeDate = new Date(); renderHome(); break;
     case 'home-step': stepHomeDate(Number(value)); renderHome(); break;
@@ -660,7 +660,6 @@ document.addEventListener('click', e => {
   const target = e.target.closest('[data-action]');
   if (target) dispatch(target.dataset.action, target.dataset.value);
 });
-settingsBtn.addEventListener('click', () => settingsModal());
 window.addEventListener('hashchange', render);
 
 (async () => {
