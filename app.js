@@ -2,7 +2,7 @@ import * as storage from './storage.mjs';
 import * as backup from './backup.mjs';
 import {
   dayKey, weekKey, monthKey, yearKey, periodKey, periodStart, addDays,
-  computeProgress, computeStreak, carryOverStatus, defaultGoals,
+  computeProgress, computeStreak, carryOverStatus,
   CATEGORY_COLORS, CATEGORY_LABELS, MOOD_OPTIONS, uid,
 } from './goals.mjs';
 
@@ -240,11 +240,9 @@ function goalRow(goal, progress, date) {
 // ---------- objetivos (alta / gestión) ----------
 function renderGoalsPage() {
   const groups = [['daily', 'Diarios'], ['weekly', 'Semanales'], ['monthly', 'Mensuales'], ['yearly', 'Anuales']];
-  const missing = defaultGoals(Date.now()).filter(d => !state.goals.some(g => g.name.trim().toLowerCase() === d.name.trim().toLowerCase()));
   const archivedCount = state.goals.filter(g => !g.active).length;
   root.innerHTML = '<div class="intro"><h1>Objetivos</h1><p>Creá, editá o archivá tus objetivos. Los cambios no alteran lo ya registrado.</p></div>' +
     '<div class="actions" style="margin-bottom:16px">' + button('⚙ Ajustes', 'open-settings', 'ghost') + button('Nuevo objetivo', 'new-goal', 'primary') +
-    (missing.length ? button('Agregar ' + missing.length + ' objetivos sugeridos nuevos', 'add-missing-defaults', 'ghost') : '') +
     (archivedCount ? button('Eliminar definitivamente ' + archivedCount + ' archivado' + (archivedCount === 1 ? '' : 's'), 'purge-archived', 'danger') : '') + '</div>' +
     groups.map(([type, label]) => {
       const goals = state.goals.filter(g => g.frequency.type === type).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
@@ -650,7 +648,6 @@ function dispatch(action, value) {
   switch (action) {
     case 'start': return run(() => change({ type: 'seed' }, 'Listo, ¡empecemos!'));
     case 'new-goal': goalForm(null); break;
-    case 'add-missing-defaults': return run(() => change({ type: 'addMissingGoals', goals: defaultGoals(Date.now()) }, 'Objetivos agregados'));
     case 'edit-goal': goalForm(state.goals.find(g => g.id === value)); break;
     case 'archive-goal': return run(async () => { await change({ type: 'updateGoal', id: value, patch: { active: false } }); modal.close(); });
     case 'toggle-goal-active': { const g = state.goals.find(g => g.id === value); return run(() => change({ type: 'updateGoal', id: value, patch: { active: !g.active } })); }

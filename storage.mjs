@@ -198,15 +198,6 @@ export function commit(state, action) {
       return { ...state, goals: goals.map(g => g.id === goal.id ? { ...g, order: order2 } : g.id === other.id ? { ...g, order: order1 } : g) };
     }
 
-    case 'addMissingGoals': {
-      const existingNames = new Set(goals.map(g => g.name.trim().toLowerCase()));
-      const toAdd = (action.goals || []).filter(g => !existingNames.has(g.name.trim().toLowerCase()));
-      if (!toAdd.length) return state;
-      let order = goals.length ? Math.max(...goals.map(g => g.order ?? 0)) + 1 : 0;
-      const added = toAdd.map(g => ({ ...g, id: uid(), order: order++, active: true, createdAt: time }));
-      return { ...state, goals: [...goals, ...added] };
-    }
-
     case 'dismissCarryOver': {
       const dismissals = state.dismissals || [];
       if (dismissals.some(d => d.goalId === action.goalId && d.period === action.period)) return state;
