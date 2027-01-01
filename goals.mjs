@@ -45,89 +45,6 @@ export const MOOD_OPTIONS = [
   { id: 'green', label: 'Excelente', color: '#2f8f5b' },
 ];
 
-// --- Sugerencias con curaduría manual (la generación real por IA es un paso futuro) ---
-export const AI_SUGGESTIONS = {
-  reading: [
-    'Un artículo largo sobre un tema que te dé curiosidad hace tiempo.',
-    'Un capítulo de ese libro que tenés pendiente en la mesa de luz.',
-    'Una newsletter o blog de alguien que admirás profesionalmente.',
-    'Un resumen o reseña de un libro que no vas a leer entero.',
-    'Algo de historia argentina que no conozcas bien.',
-    'Un paper o artículo técnico de tu rubro (B2B, ERP, retail).',
-    'Una biografía corta de alguien que te inspire.',
-    'Un artículo sobre crianza o desarrollo infantil (para Julia).',
-    'Algo totalmente random: abrí una pestaña nueva y dejate sorprender.',
-    'Una entrevista larga a alguien que admirás.',
-  ],
-  learning: [
-    'Un dato de historia que no sabías.',
-    'Una palabra nueva en español o inglés, con su origen.',
-    'Un concepto básico de finanzas personales.',
-    'Algo de ciencia o tecnología que salió esta semana.',
-    'Un truco de Excel, SQL o alguna herramienta que uses en el laburo.',
-    'Un dato de geografía o cultura de otro país.',
-    'Algo sobre nutrición o salud que te sirva de verdad.',
-    'Un principio de diseño o de producto.',
-    'Una curiosidad de Argentina o de Latinoamérica.',
-    'Algo de negocios: un caso de éxito o de fracaso, y por qué.',
-  ],
-  weeklyChallenge: [
-    'Desconectate del celular por 2 horas seguidas un día de esta semana.',
-    'Probá una rutina de ejercicio nueva que nunca hiciste.',
-    'Escribile una carta (de verdad, a mano) a alguien importante.',
-    'Cociná algo sin seguir ninguna receta, improvisando.',
-    'Dedicá 20 minutos a ordenar algo que venís postergando.',
-    'Llamá (no mensaje) a un familiar con el que no hablás seguido.',
-    'Tomá una foto distinta cada hora durante un día entero.',
-    'Aprendé a decir "gracias" y "hola" en un idioma nuevo.',
-    'Hacé algo solo, sin Julia ni Paulina, que te recargue energía.',
-  ],
-  monthlyExperience: [
-    'Una salida cultural: museo, exposición o show en vivo.',
-    'Un curso corto online sobre algo que siempre quisiste aprender.',
-    'Una experiencia gastronómica distinta a lo habitual (no un restaurante, algo más puntual: un taller de cocina, una cata).',
-    'Un regalo útil para la casa o para Julia que mejore el día a día.',
-    'Una escapada de un día a algún lugar cerca que no conozcan.',
-    'Una actividad al aire libre que no hagan normalmente.',
-    'Algo de bienestar: masajes, spa, un día de descanso planificado.',
-    'Una clase o actividad nueva para hacer en pareja.',
-  ],
-};
-export const AI_DEFAULT_REMINDERS = {
-  reading: '20:00', english: '19:00', learning: '09:00', weeklyChallenge: '18:00', monthlyExperience: '18:30',
-};
-export function dailySuggestion(pool, periodType, date = new Date()) {
-  const list = AI_SUGGESTIONS[pool] || [];
-  if (!list.length) return '';
-  let idx;
-  if (periodType === 'weekly') idx = Math.floor(date.getTime() / (7 * 86400000));
-  else if (periodType === 'monthly') idx = date.getFullYear() * 12 + date.getMonth();
-  else idx = Math.floor(date.getTime() / 86400000);
-  return list[((idx % list.length) + list.length) % list.length];
-}
-
-// --- Banco de preguntas para evaluar el nivel de inglés de a poco, en vez de arrancar con práctica libre ---
-export const ENGLISH_QUIZ_BANK = [
-  { level: 1, q: '"She ___ to work every day." ¿Cuál completa correctamente?', options: ['go', 'goes', 'going', 'gone'], answer: 1 },
-  { level: 1, q: '¿Cómo se dice "ayer" en inglés?', options: ['Today', 'Tomorrow', 'Yesterday', 'Later'], answer: 2 },
-  { level: 1, q: '"I ___ a coffee, please." (pedido educado)', options: ['want', 'would like', 'having', 'wants'], answer: 1 },
-  { level: 1, q: '¿Cuál es el plural de "child"?', options: ['Childs', 'Childes', 'Children', 'Child\'s'], answer: 2 },
-  { level: 2, q: '"If I ___ more time, I would travel more." ¿Cuál completa el condicional?', options: ['have', 'had', 'will have', 'having'], answer: 1 },
-  { level: 2, q: 'Elegí el sinónimo más cercano de "to postpone":', options: ['To cancel', 'To delay', 'To finish', 'To start'], answer: 1 },
-  { level: 2, q: '"By next year, I ___ this project." (futuro perfecto)', options: ['will finish', 'will have finished', 'finish', 'finished'], answer: 1 },
-  { level: 2, q: '¿Cuál es la forma correcta? "I\'m used to ___ early."', options: ['wake up', 'waking up', 'woke up', 'waked up'], answer: 1 },
-  { level: 3, q: 'Elegí la opción con el "phrasal verb" correcto: "I need to ___ this report by Friday."', options: ['hand in', 'hand out', 'hand over', 'hand down'], answer: 0 },
-  { level: 3, q: '"Had I known, I ___ differently." (condicional inverso, formal)', options: ['would act', 'would have acted', 'will act', 'had acted'], answer: 1 },
-  { level: 3, q: 'Elegí la opción más formal para una negociación B2B: "We need to discuss the terms ___ the contract."', options: ['of', 'for', 'about', 'on'], answer: 0 },
-  { level: 3, q: '¿Cuál es el uso correcto de "despite" vs "although"? "___ the delay, we closed the deal."', options: ['Although', 'Despite', 'Because', 'Unless'], answer: 1 },
-];
-export function englishQuizFor(date = new Date()) {
-  const week = Math.floor(date.getTime() / (7 * 86400000));
-  return [1, 2, 3].map(level => {
-    const list = ENGLISH_QUIZ_BANK.filter(q => q.level === level);
-    return list[((week % list.length) + list.length) % list.length];
-  });
-}
 
 export const CATEGORY_COLORS = {
   familia: '#d67a3e', pareja: '#b5558f', salud: '#2f8f6b', crecimiento: '#4a7fc4',
@@ -258,11 +175,11 @@ export function defaultGoals(now = Date.now()) {
     { ...base, id: uid(), order: next(), name: 'Un ratito de sol', description: 'Si las condiciones lo permiten.',
       icon: '☀️', category: 'salud', nonNegotiable: true, kind: 'simple', frequency: { type: 'daily' } },
     { ...base, id: uid(), order: next(), name: 'Leer con IA', description: '10 minutos de contenido personalizado. Por ahora elegilo vos: la curaduría automática es un paso futuro.',
-      icon: '📚', category: 'crecimiento', nonNegotiable: false, kind: 'duration', unit: 'min', target: 10, frequency: { type: 'daily' }, aiAssist: 'reading', reminders: [AI_DEFAULT_REMINDERS.reading] },
+      icon: '📚', category: 'crecimiento', nonNegotiable: false, kind: 'duration', unit: 'min', target: 10, frequency: { type: 'daily' }, reminders: ['20:00'] },
     { ...base, id: uid(), order: next(), name: 'Inglés con IA', description: '5 minutos de práctica adaptativa. Empieza con tests cortos de vez en cuando para evaluar tu nivel.',
-      icon: '🇬🇧', category: 'educacion', nonNegotiable: false, kind: 'duration', unit: 'min', target: 5, frequency: { type: 'daily' }, aiAssist: 'english', reminders: [AI_DEFAULT_REMINDERS.english] },
+      icon: '🇬🇧', category: 'educacion', nonNegotiable: false, kind: 'duration', unit: 'min', target: 5, frequency: { type: 'daily' }, reminders: ['19:00'] },
     { ...base, id: uid(), order: next(), name: 'Aprender algo nuevo con IA', description: '1 minuto por día. Por ahora elegí vos el tema.',
-      icon: '💡', category: 'crecimiento', nonNegotiable: false, kind: 'duration', unit: 'min', target: 1, frequency: { type: 'daily' }, aiAssist: 'learning', reminders: [AI_DEFAULT_REMINDERS.learning] },
+      icon: '💡', category: 'crecimiento', nonNegotiable: false, kind: 'duration', unit: 'min', target: 1, frequency: { type: 'daily' }, reminders: ['09:00'] },
     { ...base, id: uid(), order: next(), name: 'Escribirle a un amigo', description: 'Elegí a quién: registrá obligatoriamente su nombre.',
       icon: '🤝', category: 'relaciones', nonNegotiable: false, kind: 'text', frequency: { type: 'daily' } },
     { ...base, id: uid(), order: next(), name: 'Estado de ánimo', description: 'Semáforo del día: rojo mal día, amarillo más o menos, azul normal/bueno, verde excelente.',
@@ -282,7 +199,7 @@ export function defaultGoals(now = Date.now()) {
     { ...base, id: uid(), order: next(), name: 'Cocinar algo diferente', description: 'Contanos qué cocinaste.',
       icon: '🍳', category: 'otra', nonNegotiable: false, kind: 'text', frequency: { type: 'weekly' } },
     { ...base, id: uid(), order: next(), name: 'Desafío sorpresa semanal', description: 'Por ahora elegilo vos y contanos cuál fue: la generación automática por IA es un paso futuro.',
-      icon: '🎲', category: 'crecimiento', nonNegotiable: false, kind: 'text', frequency: { type: 'weekly' }, aiAssist: 'weeklyChallenge', reminders: [AI_DEFAULT_REMINDERS.weeklyChallenge] },
+      icon: '🎲', category: 'crecimiento', nonNegotiable: false, kind: 'text', frequency: { type: 'weekly' }, reminders: ['18:00'] },
     { ...base, id: uid(), order: next(), name: 'Una o dos copas de vino', description: 'Opcional.',
       icon: '🍷', category: 'salud', nonNegotiable: false, kind: 'simple', frequency: { type: 'weekly' } },
     { ...base, id: uid(), order: next(), name: 'Plan con amigos', description: '',
@@ -298,7 +215,7 @@ export function defaultGoals(now = Date.now()) {
     { ...base, id: uid(), order: next(), name: 'Probar un restaurante nuevo', description: 'Contanos cuál.',
       icon: '🍽️', category: 'otra', nonNegotiable: false, kind: 'text', frequency: { type: 'monthly' } },
     { ...base, id: uid(), order: next(), name: 'Experiencia sorpresa mensual', description: 'Algo nuevo, diferente, un regalo útil o una actividad fuera de lo habitual. Por ahora elegila vos; la personalización por IA según gustos, presupuesto e historial es un paso futuro. Contanos qué hiciste.',
-      icon: '🎁', category: 'crecimiento', nonNegotiable: false, kind: 'text', frequency: { type: 'monthly' }, aiAssist: 'monthlyExperience', reminders: [AI_DEFAULT_REMINDERS.monthlyExperience] },
+      icon: '🎁', category: 'crecimiento', nonNegotiable: false, kind: 'text', frequency: { type: 'monthly' }, reminders: ['18:30'] },
 
     // --- Anuales (se consultan en cualquier momento) ---
     { ...base, id: uid(), order: next(), name: 'Operarme de la rodilla', description: 'Si está médicamente indicado.',

@@ -96,13 +96,6 @@ textarea{resize:vertical}
 .datenav{display:flex;align-items:center;gap:6px}
 .datenav span{flex:1;text-align:center;font-weight:650;font-size:.86rem;text-transform:capitalize}
 .datenav button.small{min-height:34px;padding:6px 10px;flex-shrink:0}
-.suggestion{background:var(--accent-soft);border-radius:12px;padding:10px 12px}
-.suggestion p:last-child{color:var(--text);margin-top:2px}
-.ai-reminder{border-top:1px solid var(--line);padding-top:12px;margin-top:4px}
-.ai-reminder form{display:flex;gap:8px;margin-top:6px;align-items:center}
-.ai-reminder input{width:auto;flex:1}
-.quiz-q{margin-top:10px}
-.quiz-q .subchecks{margin-top:6px}
 .weeklist{display:grid;gap:6px;margin-top:12px}
 .weekrow{width:100%;text-align:left}
 .weekrow.active{background:var(--accent);color:#fff}
