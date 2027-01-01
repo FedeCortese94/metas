@@ -160,7 +160,14 @@ function renderHome() {
   const weeklyPending = weekly.filter(g => !progressFor(g, today).done);
   const daysInMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
   const monthlyPending = monthly.filter(g => !progressFor(g, today).done);
-  const reviewBanner =
+  const s = state.settings;
+  const hasBackup = !!(s.backupId && s.backupSecret);
+  const backupTitle = !hasBackup ? '☁️ Todavía no activaste la copia de seguridad'
+    : !s.autoBackup ? '☁️ La copia de seguridad automática está desactivada'
+    : (!s.lastBackupAt || Date.now() - s.lastBackupAt > 15 * 86400000) ? '☁️ Hace más de 15 días que no se sincroniza tu copia' : '';
+  const backupBanner = backupTitle ? '<section class="card review"><h2>' + backupTitle + '</h2>' +
+    '<p>Activala en Ajustes para no perder tus objetivos si perdés el teléfono.</p>' + button('Abrir Ajustes', 'open-settings') + '</section>' : '';
+  const reviewBanner = backupBanner +
     (today.getDay() === 6 && weeklyPending.length ? '<section class="card review"><h2>📅 Es sábado: revisá tus objetivos semanales</h2>' +
       weeklyPending.map(g => goalRow(g, progressFor(g, today), today)).join('') + '</section>' : '') +
     (daysInMonth - today.getDate() < 3 && monthlyPending.length ? '<section class="card review"><h2>🗓️ Fin de mes: revisá tus objetivos mensuales</h2>' +
@@ -219,6 +226,7 @@ function goalRow(goal, progress, date) {
     subdots +
     (progress.carry?.pending ? '<div class="chips"><span class="chip streak">⏳ pendiente de ' + PERIOD_PAST_LABEL[goal.frequency.type] + '</span>' +
       button('Saltear', 'dismiss-carryover', 'ghost small', goal.id) + '</div>' : '') +
+    (progress.current > 0 ? '<div class="chips">' + button('↺ Deshacer', 'undo-period', 'ghost small', goal.id) + '</div>' : '') +
     '</div></div>';
 }
 
@@ -573,6 +581,7 @@ function dispatch(action, value) {
       if (!carry?.pending) break;
       return run(() => change({ type: 'dismissCarryOver', goalId: value, period: carry.missedPeriod }, 'Pendiente salteado'));
     }
+    case 'undo-period': return run(() => change({ type: 'undoPeriod', goalId: value, time: activeDate.getTime() }, 'Deshecho'));
     case 'open-text': openText(value); break;
     case 'open-amount': openAmount(value); break;
     case 'pick-subtype': {
@@ -611,6 +620,7 @@ function dispatch(action, value) {
     case 'pick-week': selected = value; renderCalendar(); break;
     case 'pick-month': selected = value; renderCalendar(); break;
     case 'day': selected = value; renderCalendar(); break;
+    case 'open-settings': settingsModal(); break;
     case 'set-theme': return run(async () => { await change({ type: 'setSetting', key: 'theme', value }); applyTheme(); settingsModal(); });
     case 'toggle-reminders': return run(async () => {
       const next = !state.settings.remindersEnabled;

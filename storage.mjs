@@ -97,6 +97,15 @@ export function commit(state, action) {
       return { ...state, entries: [...entries, { id: uid(), goalId: goal.id, period, time, kind: 'text', text, note: clean(action.note, 200) }] };
     }
 
+    case 'undoPeriod': {
+      const goal = goals.find(g => g.id === action.goalId);
+      if (!goal) return state;
+      const period = periodKey(goal.frequency.type, new Date(time));
+      const ids = new Set(entries.filter(e => e.goalId === goal.id && e.period === period && !e.deleted).map(e => e.id));
+      if (!ids.size) return state;
+      return { ...state, entries: entries.map(e => ids.has(e.id) ? { ...e, deleted: true } : e) };
+    }
+
     case 'toggleSubcheck': {
       const goal = goals.find(g => g.id === action.goalId);
       if (!goal) return state;
