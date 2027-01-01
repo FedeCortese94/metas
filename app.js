@@ -13,6 +13,7 @@ const tabs = document.querySelector('#tabs');
 const toastEl = document.querySelector('#toast');
 
 let state = storage.emptyState();
+let workspace = storage.getActiveWorkspace();
 let busy = false;
 let section = '';
 let selected = dayKey(new Date());
@@ -62,8 +63,8 @@ function notify(text) {
 }
 async function change(action, message) {
   state = storage.commit(state, action);
-  await storage.save(state);
-  backup.scheduleBackup(state, () => { state = storage.commit(state, { type: 'setSetting', key: 'lastBackupAt', value: Date.now() }); storage.save(state); });
+  await storage.save(state, workspace);
+  backup.scheduleBackup(state, () => { state = storage.commit(state, { type: 'setSetting', key: 'lastBackupAt', value: Date.now() }); storage.save(state, workspace); });
   render();
   if (message) notify(message);
 }
@@ -109,6 +110,8 @@ function render() {
   for (const link of tabs.querySelectorAll('a')) {
     if (link.hash === '#' + section) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
   }
+  const workspaceBtn = document.querySelector('#workspace-toggle');
+  if (workspaceBtn) workspaceBtn.innerHTML = workspace === 'trabajo' ? '<span aria-hidden="true">🏠</span> Personal' : '<span aria-hidden="true">💼</span> Trabajo';
   if (!state.profile) {
     root.innerHTML = '<section class="card login"><h1>Metas</h1><p>Organizá tus objetivos diarios, semanales, mensuales y anuales, todo guardado en tu iPhone.</p>' +
       '<div class="actions">' + button('Empezar', 'start', 'primary') + '</div></section>';
@@ -223,15 +226,15 @@ function goalRow(goal, progress, date) {
   const chips = [];
   if (progress.carry?.pending) chips.push('<span class="chip streak">⏳ pendiente de ' + PERIOD_PAST_LABEL[goal.frequency.type] + '</span>' + button('Saltear', 'dismiss-carryover', 'ghost small', goal.id));
   if (progress.current > 0) chips.push(button('↺ Deshacer', 'undo-period', 'ghost small', goal.id));
-  chips.push(button(goalNote ? '📝 Editar nota' : '📝 Nota', 'open-note', 'ghost small', goal.id));
+  const noteBtn = '<button type="button" class="note-btn' + (goalNote ? ' has' : '') + '" data-action="open-note" data-value="' + goal.id + '" aria-label="' + (goalNote ? 'Editar nota' : 'Agregar nota') + '" title="' + (goalNote ? esc(goalNote.text) : 'Agregar nota') + '">📝</button>';
   return '<div class="goal' + (progress.done ? ' done' : '') + '">' +
     checkHtml +
     '<div class="body"><strong><span class="category-dot" style="background:' + color + '"></span>' + (goal.nonNegotiable ? '<span class="nonneg">★</span>' : '') + goal.icon + ' ' + esc(goal.name) + '</strong>' +
     (sub ? '<small>' + esc(sub) + '</small>' : '') +
-    (goalNote ? '<small class="goalnote">📝 ' + esc(goalNote.text) + '</small>' : '') +
     subdots +
-    '<div class="chips">' + chips.join('') + '</div>' +
-    '</div></div>';
+    (chips.length ? '<div class="chips">' + chips.join('') + '</div>' : '') +
+    '</div>' + noteBtn +
+    '</div>';
 }
 
 // ---------- objetivos (alta / gestión) ----------
@@ -246,13 +249,12 @@ function renderGoalsPage() {
     groups.map(([type, label]) => {
       const goals = state.goals.filter(g => g.frequency.type === type).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
       const tasks = (state.tasks || []).filter(t => t.period === type).sort((a, b) => (a.done === b.done ? a.createdAt - b.createdAt : a.done ? 1 : -1));
-      return '<section class="card" data-group="' + type + '"><h2>' + label + '</h2>' +
-        (goals.length ? '<p class="eyebrow">Arrastrá ⠿ para reordenar</p>' : '') + goals.map(goalAdminRow).join('') +
+      return '<section class="card"><h2>' + label + '</h2>' +
+        goals.map((g, i) => goalAdminRow(g, i, goals.length)).join('') +
         (goals.length && tasks.length ? '<h3 style="margin-top:14px">Tareas</h3>' : tasks.length ? '<h3>Tareas</h3>' : '') +
         tasks.map(taskRow).join('') +
         '<div class="actions">' + button('+ Tarea', 'new-task', 'ghost', type) + '</div></section>';
     }).join('');
-  wireDragHandles();
 }
 function taskRow(task) {
   return '<div class="row"><div><h3' + (task.done ? ' style="opacity:.55;text-decoration:line-through"' : '') + '>' + esc(task.text) + '</h3>' +
@@ -269,13 +271,17 @@ function taskForm(period) {
       return change({ type: 'addTask', text: data.get('text'), period, reminders: reminder ? [reminder] : [] }, 'Tarea agregada');
     });
 }
-function goalAdminRow(goal) {
+function goalAdminRow(goal, index, total) {
   const color = CATEGORY_COLORS[goal.category] || CATEGORY_COLORS.otra;
-  return '<div class="row" data-goal-id="' + goal.id + '">' +
-    '<div class="draggable"><span class="drag-handle" aria-hidden="true">⠿</span><div><h3><span class="category-dot" style="background:' + color + '"></span>' + goal.icon + ' ' + esc(goal.name) + (goal.active ? '' : ' (archivado)') + '</h3>' +
+  const moveArrows = '<div class="move-arrows">' +
+    '<button type="button" class="ghost" data-action="move-goal" data-value="' + goal.id + '|-1" aria-label="Subir"' + (index === 0 ? ' disabled' : '') + '>▲</button>' +
+    '<button type="button" class="ghost" data-action="move-goal" data-value="' + goal.id + '|1" aria-label="Bajar"' + (index === total - 1 ? ' disabled' : '') + '>▼</button>' +
+    '</div>';
+  return '<div class="row">' +
+    '<div class="rowmain">' + moveArrows + '<div><h3><span class="category-dot" style="background:' + color + '"></span>' + goal.icon + ' ' + esc(goal.name) + (goal.active ? '' : ' (archivado)') + '</h3>' +
     '<p>' + CATEGORY_LABELS[goal.category] + ' · ' + kindLabel(goal) + '</p></div></div>' +
-    '<div class="actions">' + button('Editar', 'edit-goal', 'ghost', goal.id) + button(goal.active ? 'Archivar' : 'Reactivar', 'toggle-goal-active', 'ghost', goal.id) +
-    button('Eliminar', 'delete-goal', 'danger', goal.id) + '</div></div>';
+    '<div class="actions stack">' + button('Editar', 'edit-goal', 'ghost small', goal.id) + button(goal.active ? 'Archivar' : 'Reactivar', 'toggle-goal-active', 'ghost small', goal.id) +
+    button('Eliminar', 'delete-goal', 'danger small', goal.id) + '</div></div>';
 }
 function kindLabel(goal) {
   if (goal.kind === 'simple') return 'Confirmación simple';
@@ -286,43 +292,6 @@ function kindLabel(goal) {
   if (goal.kind === 'text') return 'Registro con texto obligatorio';
   if (goal.kind === 'mood') return 'Semáforo de ánimo';
   return goal.kind;
-}
-let dragState = null;
-function wireDragHandles() {
-  root.querySelectorAll('.drag-handle').forEach(handle => handle.addEventListener('pointerdown', onDragStart));
-}
-function onDragStart(e) {
-  const row = e.currentTarget.closest('.row');
-  const rows = [...row.parentElement.querySelectorAll(':scope > .row[data-goal-id]')];
-  dragState = { row, rows };
-  row.classList.add('dragging');
-  document.addEventListener('pointermove', onDragMove);
-  document.addEventListener('pointerup', onDragEnd, { once: true });
-  e.preventDefault();
-}
-function onDragMove(e) {
-  if (!dragState) return;
-  const { row, rows } = dragState;
-  const y = e.clientY;
-  for (const other of rows) {
-    if (other === row) continue;
-    const rect = other.getBoundingClientRect();
-    const mid = rect.top + rect.height / 2;
-    const pos = row.compareDocumentPosition(other);
-    if (y < mid && (pos & Node.DOCUMENT_POSITION_FOLLOWING)) { other.parentElement.insertBefore(row, other); break; }
-    if (y > mid && (pos & Node.DOCUMENT_POSITION_PRECEDING)) { other.parentElement.insertBefore(row, other.nextSibling); break; }
-  }
-}
-function onDragEnd() {
-  if (!dragState) return;
-  const { row } = dragState;
-  const container = row.parentElement;
-  row.classList.remove('dragging');
-  document.removeEventListener('pointermove', onDragMove);
-  const period = container.dataset.group;
-  const orderedIds = [...container.querySelectorAll(':scope > .row[data-goal-id]')].map(r => r.dataset.goalId);
-  dragState = null;
-  run(() => change({ type: 'reorderGoals', period, orderedIds }));
 }
 const KIND_OPTIONS = [
   ['simple', 'Confirmación simple (sí / no)'],
@@ -603,7 +572,7 @@ function settingsModal() {
     await run(async () => {
       const restored = await backup.pullBackup(data.get('id').trim(), data.get('secret').trim());
       state = restored;
-      await storage.save(state);
+      await storage.save(state, workspace);
       modal.close();
       render();
       notify('Diario restaurado desde la copia de seguridad');
@@ -637,6 +606,9 @@ async function handleImportFile(e) {
 }
 function applyTheme() {
   document.documentElement.dataset.theme = state.settings.theme === 'system' ? '' : state.settings.theme;
+  document.documentElement.dataset.workspace = workspace === 'trabajo' ? 'trabajo' : '';
+  const themeMeta = document.querySelector('meta[name=theme-color]');
+  if (themeMeta) themeMeta.setAttribute('content', workspace === 'trabajo' ? '#0f7d6c' : '#0f3258');
 }
 
 // ---------- recordatorios locales (solo funcionan con la app abierta o recién usada) ----------
@@ -682,6 +654,10 @@ function dispatch(action, value) {
     case 'edit-goal': goalForm(state.goals.find(g => g.id === value)); break;
     case 'archive-goal': return run(async () => { await change({ type: 'updateGoal', id: value, patch: { active: false } }); modal.close(); });
     case 'toggle-goal-active': { const g = state.goals.find(g => g.id === value); return run(() => change({ type: 'updateGoal', id: value, patch: { active: !g.active } })); }
+    case 'move-goal': {
+      const [id, dir] = value.split('|');
+      return run(() => change({ type: 'moveGoal', id, direction: Number(dir) }));
+    }
     case 'delete-goal': {
       const g = state.goals.find(g => g.id === value);
       if (!g) break;
@@ -773,7 +749,7 @@ function dispatch(action, value) {
     case 'import': content.querySelector('#import-file').click(); break;
     case 'confirm-import': return run(async () => {
       state = pendingImport;
-      await storage.save(state);
+      await storage.save(state, workspace);
       pendingImport = null;
       modal.close();
       applyTheme();
@@ -781,6 +757,15 @@ function dispatch(action, value) {
       notify('Restaurado desde la copia de seguridad');
     });
     case 'close': modal.close(); break;
+    case 'toggle-workspace': return run(async () => {
+      workspace = workspace === 'trabajo' ? 'personal' : 'trabajo';
+      storage.setActiveWorkspace(workspace);
+      state = await storage.load(workspace);
+      applyTheme();
+      location.hash = '#inicio';
+      render();
+      notify(workspace === 'trabajo' ? 'Cambiaste a Trabajo' : 'Volviste a Personal');
+    });
   }
 }
 document.addEventListener('click', e => {
@@ -791,7 +776,7 @@ window.addEventListener('hashchange', render);
 
 (async () => {
   try {
-    state = await storage.load();
+    state = await storage.load(workspace);
     applyTheme();
     render();
   } catch {

@@ -2,7 +2,7 @@ import { periodKey, defaultGoals, uid } from './goals.mjs';
 
 const DB_NAME = 'metas';
 const STORE = 'local';
-const KEY = 'state';
+const WORKSPACE_KEY = 'metas-workspace';
 
 function openDb() {
   return new Promise((resolve, reject) => {
@@ -14,17 +14,29 @@ function openDb() {
 }
 let dbPromise;
 const db = () => dbPromise ??= openDb();
+const keyFor = workspace => workspace === 'trabajo' ? 'state:trabajo' : 'state';
 
-export async function load() {
+export function getActiveWorkspace() {
+  try { return localStorage.getItem(WORKSPACE_KEY) === 'trabajo' ? 'trabajo' : 'personal'; } catch { return 'personal'; }
+}
+export function setActiveWorkspace(workspace) {
+  try { localStorage.setItem(WORKSPACE_KEY, workspace); } catch {}
+}
+
+export async function load(workspace = 'personal') {
   const d = await db();
   return new Promise((resolve, reject) => {
-    const req = d.transaction(STORE).objectStore(STORE).get(KEY);
-    req.onsuccess = () => resolve(migrate(req.result));
+    const req = d.transaction(STORE).objectStore(STORE).get(keyFor(workspace));
+    req.onsuccess = () => resolve(migrate(req.result, workspace));
     req.onerror = () => reject(req.error);
   });
 }
-function migrate(state) {
-  if (!state) return emptyState();
+function migrate(state, workspace) {
+  if (!state) {
+    const empty = emptyState();
+    if (workspace === 'trabajo') empty.profile = { createdAt: Date.now() };
+    return empty;
+  }
   const merged = { ...emptyState(), ...state, settings: { ...emptyState().settings, ...state.settings } };
   merged.goals = merged.goals.map(g => {
     if (g.name.trim().toLowerCase() === 'registro de salud' && g.active) return { ...g, active: false };
@@ -33,11 +45,11 @@ function migrate(state) {
   });
   return merged;
 }
-export async function save(state) {
+export async function save(state, workspace = 'personal') {
   const d = await db();
   return new Promise((resolve, reject) => {
     const tx = d.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).put(state, KEY);
+    tx.objectStore(STORE).put(state, keyFor(workspace));
     tx.oncomplete = resolve;
     tx.onabort = () => reject(tx.error);
     tx.onerror = () => reject(tx.error);
@@ -174,13 +186,16 @@ export function commit(state, action) {
       };
     }
 
-    case 'reorderGoals': {
-      const groupGoals = goals.filter(g => g.frequency.type === action.period).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-      const orderValues = groupGoals.map(g => g.order ?? 0).sort((a, b) => a - b);
-      const idToOrder = new Map();
-      (action.orderedIds || []).forEach((id, i) => { if (i < orderValues.length) idToOrder.set(id, orderValues[i]); });
-      if (!idToOrder.size) return state;
-      return { ...state, goals: goals.map(g => idToOrder.has(g.id) ? { ...g, order: idToOrder.get(g.id) } : g) };
+    case 'moveGoal': {
+      const goal = goals.find(g => g.id === action.id);
+      if (!goal) return state;
+      const group = goals.filter(g => g.frequency.type === goal.frequency.type).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+      const idx = group.findIndex(g => g.id === goal.id);
+      const targetIdx = idx + action.direction;
+      if (targetIdx < 0 || targetIdx >= group.length) return state;
+      const other = group[targetIdx];
+      const order1 = goal.order ?? 0, order2 = other.order ?? 0;
+      return { ...state, goals: goals.map(g => g.id === goal.id ? { ...g, order: order2 } : g.id === other.id ? { ...g, order: order1 } : g) };
     }
 
     case 'addMissingGoals': {
